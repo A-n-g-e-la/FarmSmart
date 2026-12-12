@@ -3,11 +3,39 @@
   const root = document.getElementById("officer-dashboard");
   if (!root) return;
   const el = (id) => document.getElementById(id);
+  const page = root.dataset?.page || "legacy";
+  const requestedFarmer = page !== "legacy" ? new URLSearchParams(window.location.search).get("farmer") : null;
+  let initialSelection = false;
+  const nav = el("officer-navigation"), toggle = el("navigation-toggle");
+  if (nav && toggle) {
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(open)); nav.classList.toggle("is-open", open);
+    });
+    nav.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { nav.classList.remove("is-open"); toggle.setAttribute("aria-expanded", "false"); toggle.focus(); }
+    });
+  }
+  function selectionLinks() {
+    for (const link of document.querySelectorAll?.("[data-officer-destination]") || []) {
+      const destination = link.getAttribute("data-officer-destination");
+      link.href = (destination === "overview" ? "/officer/dashboard" : `/officer/workspace/${destination}`)
+        + (selected && destination !== "overview" ? `?farmer=${selected}` : "");
+    }
+  }
   const list = el("assigned-farmers"), plots = el("farmer-plots");
   const refresh = el("farmers-refresh"), retry = el("plots-retry");
+  const planRetry = el("plans-retry");
   const controllers = new Set();
   let farmers = [], selected = null, selectionVersion = 0, loadingList = false, stopped = false;
   let plotController;
+  let planController, planRequest = 0, plotNames = new Map();
+  const kes = (value) => "KES " + Number(value).toLocaleString("en-KE", {minimumFractionDigits:2, maximumFractionDigits:2});
+  function scenarioLabel(row) {
+    const names = {0:"No fertilizer", 75:"Reduced application", 100:"Current farmer plan",
+      125:"Increased application", 150:"Higher application"};
+    return `${names[row.scaling_percentage] || "Fertilizer option"} (${row.scaling_percentage}%)`;
+  }
 
   function node(tag, value, className) {
     const item = document.createElement(tag);
@@ -15,14 +43,27 @@
     if (className) item.className = className;
     return item;
   }
-  function message(id, value) { el(id).textContent = value; el(id).hidden = !value; }
+  function message(id, value, focus = true) {
+    el(id).textContent = value; el(id).hidden = !value;
+    // Plot names are loaded before plans; failures must remain visible on plan pages.
+    const target = id === "farmer-plots-error" && ["plans","choices"].includes(page) ? "dashboard-session" : id;
+    if (target !== id) { el(target).textContent = value; el(target).hidden = !value; }
+    if (value && focus) el(target).focus();
+  }
   function clearDetails() {
     selectionVersion += 1;
     if (plotController) plotController.abort();
+    if (planController) planController.abort();
+    planRequest++; plotNames.clear();
+    planRetry.hidden = true; planRetry.disabled = false;
+    message("officer-plans-error", "");
+    el("officer-plans-panel").setAttribute("aria-busy", "false");
     plots.replaceChildren();
     el("officer-plans")?.replaceChildren();
     if (el("officer-plans-status")) el("officer-plans-status").textContent = "Select a farmer to view saved plans and choices.";
     el("selected-farmer").textContent = "";
+    if (el("selected-farmer-panel")) el("selected-farmer-panel").hidden = true;
+    if (el("selected-farmer-info")) el("selected-farmer-info").textContent = "";
     message("farmer-plots-error", "");
     retry.hidden = true;
     el("farmer-plots-panel").setAttribute("aria-busy", "false");
@@ -33,6 +74,7 @@
     clearDetails();
     selected = null;
     farmers = [];
+    selectionLinks();
     list.replaceChildren();
     el("assigned-count").textContent = "Not available";
     el("assigned-plot-count").textContent = "Not available";
@@ -40,7 +82,7 @@
     refresh.disabled = true;
     message("dashboard-session", expired
       ? "Your session has expired or access is no longer available. Please log in again."
-      : "Dashboard data cleared for logout. Reload the dashboard if logout does not complete.");
+      : "Dashboard data cleared for logout. Reload the dashboard if logout does not complete.", expired);
     el(expired ? "officer-login-again" : "dashboard-reload").hidden = false;
   }
   async function read(url, controller) {
@@ -88,7 +130,10 @@
         row.append(node("dt", label), node("dd", value === null || value === undefined || value === "" ? "Not provided" : value));
         details.append(row);
       }
-      card.append(details);
+      if (page === "plots") {
+        const disclosure = node("details"), summary = node("summary", "View plot details");
+        disclosure.append(summary, details); card.append(disclosure);
+      } else card.append(details);
       plots.append(card);
     }
   }
@@ -103,8 +148,14 @@
       item.firstChild.setAttribute("aria-pressed", String(active));
       item.firstChild.lastChild.hidden = !active;
     });
+    message("dashboard-session", "");
     el("selected-farmer").textContent = farmer.name;
-    el("farmer-plots-status").textContent = "Loading farm plotsâ€¦";
+    if (el("selected-farmer-panel")) el("selected-farmer-panel").hidden = false;
+    if (el("selected-farmer-info")) el("selected-farmer-info").textContent = `${farmer.phone_number || "Phone number not available"}. ${farmer.plot_count} registered plots. Records are read-only.`;
+    selectionLinks();
+    if (page === "farmers") return;
+    el("farmer-plots-status").textContent = "Loading farm plots...";
+    if (["plans","choices"].includes(page)) el("officer-plans-status").textContent = "Loading this farmer's records...";
     el("farmer-plots-panel").setAttribute("aria-busy", "true");
     plotController = new AbortController();
     try {
@@ -118,7 +169,9 @@
       } else {
         if (!data || data.ok !== true || data.farmer_id !== selected || !Array.isArray(data.plots)) throw new Error("Invalid response");
         renderPlots(data.plots);
-        if (el("officer-plans")) await loadPlans(farmer.farmer_id, version, plotController);
+        plotNames = new Map(data.plots.map((plot) => [plot.plot_id, plot.plot_name]));
+        if (page !== "plots") await loadPlans(farmer.farmer_id, version);
+        if (stopped || version !== selectionVersion) return;
         el("farmer-plots-status").textContent = data.plots.length ? "Registered farm plots" : "This farmer has no registered farm plots.";
       }
     } catch {
@@ -133,32 +186,55 @@
       }
     }
   }
-  async function loadPlans(farmerId, version, controller) {
+  async function loadPlans(farmerId, version) {
+    const request = ++planRequest;
+    const current = () => !stopped && version === selectionVersion && request === planRequest && farmerId === selected;
+    if (planController) planController.abort();
+    planController = new AbortController();
     const root = el("officer-plans"), statusNode = el("officer-plans-status");
+    root.replaceChildren(); message("officer-plans-error", "");
+    planRetry.hidden = true; planRetry.disabled = true;
+    el("officer-plans-panel").setAttribute("aria-busy", "true");
     statusNode.textContent = "Loading saved seasonal plans...";
     try {
-      const {status, data} = await read(`/officer/api/farmers/${farmerId}/plans`, controller);
-      if (stopped || version !== selectionVersion) return;
-      if (status !== 200 || !data || data.farmer_id !== farmerId || !Array.isArray(data.plans)) throw new Error();
+      const {status, data} = await read(`/officer/api/farmers/${farmerId}/plans`, planController);
+      if (!current()) return;
+      if (status !== 200 || !data || data.ok !== true || data.farmer_id !== farmerId || !Array.isArray(data.plans)) throw new Error();
       root.replaceChildren();
-      for (const plan of data.plans) {
+      const records = page === "choices" ? data.plans.filter((plan) => plan.selection) : data.plans;
+      for (const plan of records) {
         const card = node("article", undefined, "officer-plot");
-        card.append(node("h3", `${plan.planting_year} / ${plan.planting_season} / Plot #${plan.plot_id}`));
-        card.append(node("p", `Variety: ${plan.variety}. Area: ${plan.area_ha} ha. Selling price: KES ${plan.farmgate_price_kes_kg}/kg.`));
-        card.append(node("p", `Whole-plot costs: seed KES ${plan.seed_cost_kes}; labour KES ${plan.labour_cost_kes}; other KES ${plan.other_cost_kes}.`));
+        const season = {long_rains:"Long rains", short_rains:"Short rains"}[plan.planting_season] || "Season not recorded";
+        const plotName = plotNames.get(plan.plot_id) || "Plot";
+        card.append(node("h3", `${plan.planting_year} / ${season} / ${plotName} (#${plan.plot_id})`));
+        card.append(node("p", `Variety: ${plan.variety}. Area: ${plan.area_acres} acres. Selling price: ${kes(plan.farmgate_price_kes_kg)}/kg.`));
+        card.append(node("p", `Whole-plot costs: seed ${kes(plan.seed_cost_kes)}; labour ${kes(plan.labour_cost_kes)}; other ${kes(plan.other_cost_kes)}.`));
         const products = node("ul");
-        for (const product of plan.fertilizers) products.append(node("li", `${product.product}: ${product.quantity_kg} kg; N/P2O5/K2O ${product.grade.N}/${product.grade.P2O5}/${product.grade.K2O}; KES ${product.cost_kes}`));
-        card.append(products, node("p", plan.selection ? `Farmer's saved choice: ${plan.selection.scenario_id} (${plan.selection.scaling_percentage}%).` : "No preferred option saved."));
+        for (const product of plan.fertilizers) products.append(node("li", `${product.product}: ${product.quantity_kg} kg; N/P2O5/K2O ${product.grade.N}/${product.grade.P2O5}/${product.grade.K2O}; ${kes(product.cost_kes)}`));
+        if (!plan.fertilizers.length) card.append(node("p", "No fertilizer products in this plan."));
+        card.append(node("h4", "Original plan fertilizer inputs"));
+        card.append(products, node("p", plan.selection ? `Farmer's saved choice: ${scenarioLabel(plan.selection)}.` : "No preferred option saved."));
         if (plan.selection) {
           const selectedProducts = node("ul");
           for (const product of plan.selection.fertilizer_products) selectedProducts.append(node("li", `${product.product}: ${product.quantity_kg} kg selected`));
-          card.append(selectedProducts);
+          card.append(node("h4", "Saved preference fertilizer quantities"), selectedProducts);
         }
         root.append(card);
       }
-      statusNode.textContent = data.plans.length ? "Saved plans and choices (read-only)." : "This farmer has no saved plans.";
+      statusNode.textContent = page === "choices"
+        ? (records.length ? "Saved preferred choices (read-only)." : "This farmer has no saved preferred choices.")
+        : (records.length ? "Saved plans and choices (read-only)." : "This farmer has no saved plans.");
     } catch {
-      if (!stopped && version === selectionVersion) { root.replaceChildren(); statusNode.textContent = "Plans are unavailable. Refresh the farmer list and try again."; }
+      if (current()) {
+        root.replaceChildren(); statusNode.textContent = "";
+        message("officer-plans-error", "Saved plans could not be loaded. Retry plans for this farmer.");
+        planRetry.hidden = false;
+      }
+    } finally {
+      if (current()) {
+        planRetry.disabled = false;
+        el("officer-plans-panel").setAttribute("aria-busy", "false");
+      }
     }
   }
   async function loadFarmers() {
@@ -168,13 +244,15 @@
     clearDetails();
     selected = null;
     farmers = [];
+    selectionLinks();
     list.replaceChildren();
     el("assigned-count").textContent = "Not available";
     el("assigned-plot-count").textContent = "Not available";
     el("farmer-plots-status").textContent = "Select a farmer to view their registered farm plots.";
-    el("farmers-status").textContent = "Loading assigned farmersâ€¦";
+    el("farmers-status").textContent = "Loading assigned farmers...";
     el("assigned-farmers-panel").setAttribute("aria-busy", "true");
     message("farmers-error", "");
+    message("dashboard-session", "");
     try {
       const { status, data } = await read("/officer/api/farmers", new AbortController());
       if (stopped) return;
@@ -191,7 +269,8 @@
       el("assigned-count").textContent = String(farmers.length);
       el("assigned-plot-count").textContent = String(total);
       renderFarmers();
-      el("farmers-status").textContent = farmers.length ? "Select a farmer to view farm plots." : "No farmers are currently assigned to you.";
+      el("farmers-status").textContent = farmers.length ? "Select an assigned farmer to view their records." : "No farmers are currently assigned to you.";
+      if (el("overview-status")) el("overview-status").textContent = farmers.length ? "Current assignment summary. Open a records page to select a farmer." : "No farmers are currently assigned to you.";
     } catch {
       if (!stopped) message("farmers-error", "Could not load assigned farmers. Check your connection and refresh the list.");
     } finally {
@@ -199,11 +278,26 @@
       if (!stopped) {
         refresh.disabled = false;
         el("assigned-farmers-panel").setAttribute("aria-busy", "false");
-        if (!el("farmers-error").hidden) el("farmers-status").textContent = "";
+        if (!el("farmers-error").hidden) {
+          el("farmers-status").textContent = "";
+          if (el("overview-status")) { el("overview-status").textContent = "Summary unavailable. Refresh to retry."; message("dashboard-session", "Assignment summary could not be loaded. Please retry."); }
+        }
+        if (!initialSelection && requestedFarmer && page !== "overview") {
+          initialSelection = true;
+          const farmer = farmers.find((row) => String(row.farmer_id) === requestedFarmer);
+          if (farmer) await selectFarmer(farmer);
+          else message("dashboard-session", "That farmer is not in your current assignment list. Choose an assigned farmer.");
+        }
       }
     }
   }
   refresh.addEventListener("click", loadFarmers);
+  el("overview-refresh")?.addEventListener("click", loadFarmers);
+  planRetry.addEventListener("click", () => {
+    if (!stopped && !loadingList && selected && !planRetry.hidden && !planRetry.disabled) {
+      return loadPlans(selected, selectionVersion);
+    }
+  });
   retry.addEventListener("click", () => {
     const farmer = farmers.find((item) => item.farmer_id === selected);
     if (farmer && el("farmer-plots-panel").getAttribute("aria-busy") !== "true") return selectFarmer(farmer, true);

@@ -8,45 +8,34 @@ session authorization are unchanged. This feature uses mysql.connector, not an O
 
 ## Area and schema
 
-Store only farm_plots.area_ha, as DECIMAL(21,14). API inputs accept exactly one
-of area_ha (up to 14 decimal places) or area_acres (up to 3 decimal places, as in
-the earlier plot workflow). Use a positive value converting to 0.0001..10000 ha,
-matching the completed fertilizer and ROI services. Acre conversion uses the
-existing ACRE_TO_HA helper, interpreted as exact decimal text. Exponent strings,
-non-finite values and inputs requiring silent rounding are rejected.
+Store only `farm_plots.area_acres DECIMAL(12,6)`. This restores the existing
+acres-based storage and serialization from feature/plot-location-dropdowns,
+while retaining the newer owned-detail/deletion endpoints and plan safeguards.
+Farmers enter and view acres. Creation and PATCH accept positive `area_acres`
+up to 999999.999999 with at most six decimal places. Decimal validation rejects
+rounding, exponent strings, non-finite values and booleans. `area_ha` is not an
+accepted plot write field. Responses preserve stored acres as decimal text.
 
-API outputs return decimal text for hectares and derived acreage; area_acres
-is not a second stored value. The wider precision preserves e.g. 1 acre as
-0.40468564224 ha instead of rounding to 0.405 ha. Model inputs remain numeric
-hectares through the existing plan/comparison services.
+Hectares are derived only by the existing calculation services using
+`ACRE_TO_HA = 0.40468564224`. Fertilizer, comparison and ROI services retain their
+0.0001..10000 hectare calculation limits. A plot outside those limits can be
+stored/read, but cannot be used for a plan calculation; metadata edits never
+clamp or change its area. No hectare column or second independent area is stored.
 
-For existing CURRENT backend databases, review and manually apply
-schema/migrations/004_farmer_plot_integration.sql after backup and pausing writers.
-It widens area_ha and adds nullable county/sub_county/ward, without changing existing
-areas or inventing administrative labels. Fresh databases use schema/schema.sql.
-No SQL migration was executed by this implementation.
+Farmer-facing yield rates use kg/acre. The comparison service derives
+`predicted_yield_kg_acre = predicted_yield_kg_ha * ACRE_TO_HA` once; website cards,
+charts and USSD read that display field without converting it again. Internal
+model outputs and nutrient limits remain kg/ha. Whole-plot production remains
+`predicted_yield_kg_ha * area_ha`, and financial calculations are unchanged.
 
-For a database already changed by an earlier acres-only branch, do not apply 004
-blindly or rerun the old migration that renames hectares to acres. Use a reviewed
-maintenance-window conversion:
-
-1. Verify the actual schema and a restorable backup. If BOTH area columns exist,
-   stop and investigate their units/values rather than guessing the authoritative one.
-2. Add a temporary nullable area_ha DECIMAL(21,14), retaining the source acres.
-3. Backfill it using `area_acres * 0.40468564224`. Check all source rows have valid
-   positive areas, no overflow, and exact destination equality before continuing.
-   Legacy acreage with more than 3 fractional digits needs a reviewed precision
-   decision before conversion; do not silently round legacy values.
-4. Verify row counts, ownership, plan foreign keys and converted values against
-   the backup. Make area_ha NOT NULL and retain the positive-area constraint.
-5. Only after explicit review, remove the old acreage column/its old constraint
-   as a controlled cutover. Never deploy two independently writable area fields.
-6. Add administrative columns only if absent; preserve any existing labels.
-   Revalidate/clear existing selections because this cutover changes area semantics.
-
-These are manual steps, not an automatically executed converter. MySQL ALTER
-operations implicitly commit. Existing out-of-calculation-range legacy plots must
-be preserved and reviewed, not deleted or clamped.
+The current MariaDB acres column, positive-area constraint, ownership and
+administrative location columns already match this representation. No plot
+migration is required. `schema/schema.sql` defines the same layout for fresh
+databases. Do NOT execute migration 004: its historical hectare-based SQL is
+inapplicable and retained only for reference. Do not convert the live database
+to hectares. The three missing agricultural-plan tables remain a separate,
+manual deployment prerequisite; `schema/agricultural_plans.sql` references only
+plot_id and does not depend on a stored area unit. No migration was executed.
 
 ## Protected farmer API
 
@@ -69,16 +58,23 @@ the authenticated farmer ID. Client owner IDs never grant access. Mutations reus
 CSRF protection; plot responses use no-store. Legacy plots with missing location
 labels remain readable and can receive metadata-only edits.
 
-Area updates lock the owned plot, update its canonical area and clear selections
+Area updates lock the owned plot, update its canonical acreage and clear selections
 for ALL of that plot's seasonal plans atomically. Other plot selections and the
-original plan products remain unchanged. Equivalent units or metadata-only edits
-do not clear choices. Comparisons subsequently read the new area from farm_plots.
+original plan products remain unchanged. Numerically equal acreage (including
+different trailing zeros) or metadata-only edits do not clear choices.
+Comparisons subsequently read the new area from farm_plots.
 Plot deletion is refused with 409 while plans reference it; farmer/plan deletion
 is never cascaded by this feature. Plan creation locks the same plot, preventing
 a concurrent deletion from orphaning a plan.
 
 Tests use isolated in-memory SQLite with a connector adapter and mocked failures;
-live MySQL connections are blocked. MySQL DDL/precision and concurrent locking
-still require a disposable MySQL verification environment. The known backend
-registration-web failures (missing farmer/register.html/static assets) remain
-frontend integration dependencies and are not fixed by copying frontend files.
+live MySQL connections are blocked. MySQL DECIMAL precision and concurrent locking
+still require a disposable MySQL verification environment. The previous 13
+registration-web template errors and one static-asset failure were resolved by
+frontend integration; they are no longer outstanding dependencies.
+After acres reconciliation, 334 Python tests, 141 JavaScript tests and nine
+isolated Edge browser journeys passed. No live database was used or changed.
+
+Live deployment still requires the three missing agricultural-plan tables.
+Until they are separately approved and created, plan operations, plot deletion
+checks and area-change selection invalidation cannot complete against that DB.

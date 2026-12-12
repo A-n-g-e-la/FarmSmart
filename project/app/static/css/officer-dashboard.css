@@ -1,6 +1,12 @@
 .officer-shell { max-width: 1200px; margin: auto; padding: 12px 20px 40px; display: grid; gap: 24px; }
 .officer-shell h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
 .officer-shell h2 { font-size: 1.25rem; }
+.officer-shell { min-width:0; }
+.officer-shell > *, .officer-farmers li { min-width:0; }
+.officer-shell li { overflow-wrap:anywhere; }
+.officer-section-nav { display:flex; flex-wrap:wrap; gap:.5rem 1rem; }
+.officer-section-nav a { display:inline-flex; align-items:center; min-height:44px; }
+.officer-shell [role="alert"]:focus { outline:3px solid var(--red); outline-offset:3px; }
 .officer-shell h3 { margin: 0 0 16px; font-size: 1.05rem; }
 .officer-shell p, .officer-shell dd, .officer-shell button { overflow-wrap: anywhere; }
 .officer-summary dl { display: grid; gap: 16px; margin: 0 0 24px; }
@@ -26,3 +32,14 @@
 .officer-plot dd { margin: 0; }
 @media (min-width: 540px) { .officer-summary dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 850px) { .officer-columns { grid-template-columns: minmax(260px, .8fr) minmax(0, 1.2fr); align-items: start; } }
+
+/* Match the existing farmer workspace without changing its styles. */
+.officer-workspace .officer-shell {max-width:none;margin:0;padding:0;display:block;min-width:0}
+.officer-workspace .officer-summary dl {margin:0;grid-template-columns:repeat(2,minmax(0,1fr))}
+.officer-workspace .officer-columns {grid-template-columns:minmax(0,1fr);margin-top:24px}
+.officer-workspace .officer-shell > .dashboard-card {margin-top:24px}
+.officer-workspace .officer-farmers {grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.officer-workspace #selected-farmer-panel .action-links {grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+.officer-workspace .officer-plot summary {cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--green);font-weight:650}
+.officer-workspace .officer-plot summary:focus-visible {outline:3px solid #b87818;outline-offset:3px}
+@media(max-width:540px){.officer-workspace .officer-summary dl {grid-template-columns:minmax(0,1fr)}.officer-workspace .officer-shell h1 {font-size:1.8rem}}

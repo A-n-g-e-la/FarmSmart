@@ -8,14 +8,14 @@ PLAN_COLUMNS = ("planting_year", "planting_season", "variety", "farmgate_price_k
 
 
 def get_plot(cursor, farmer_id, plot_id):
-    cursor.execute("SELECT plot_id, farmer_id, area_ha FROM farm_plots "
+    cursor.execute("SELECT plot_id, farmer_id, area_acres FROM farm_plots "
                    "WHERE plot_id = %s AND farmer_id = %s FOR UPDATE", (plot_id, farmer_id))
     return cursor.fetchone()
 
 
 def find_plan(cursor, farmer_id, plan_id):
     # Lock the plan and plot together so edits and selections cannot race.
-    cursor.execute("SELECT a.*, p.area_ha FROM agricultural_plans a "
+    cursor.execute("SELECT a.*, p.area_acres FROM agricultural_plans a "
                    "JOIN farm_plots p ON p.plot_id = a.plot_id "
                    "WHERE a.plan_id = %s AND p.farmer_id = %s FOR UPDATE", (plan_id, farmer_id))
     row = cursor.fetchone()
@@ -82,7 +82,7 @@ def delete_plan(cursor, plan_id):
 
 def read_products_and_selection(cursor, row):
     plan = dict(row)
-    plan["area_ha"] = float(plan["area_ha"])
+    plan["area_acres"] = str(plan["area_acres"])
     for key in ("farmgate_price_kes_kg", "seed_cost_kes", "labour_cost_kes", "other_cost_kes"):
         plan[key] = float(plan[key])
     for key in ("created_at", "updated_at"):

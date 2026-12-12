@@ -1,12 +1,52 @@
 import logging
-from decimal import Decimal
 
 from app.db import get_db_connection
 from app.models.agricultural_plan import read_products_and_selection
-from app.services.feature_preparation_service import ACRE_TO_HA
 
 
 logger = logging.getLogger(__name__)
+
+
+def get_assigned_activity(agricultural_officer_id):
+    """Bounded, read-only overview; never load products or full farmer histories."""
+    if type(agricultural_officer_id) is not int or agricultural_officer_id <= 0:
+        raise ValueError("A validated officer profile ID is required.")
+    connection = cursor = None
+    scope = (" FROM farmers f JOIN users u ON u.user_id=f.user_id "
+             "JOIN farm_plots p ON p.farmer_id=f.farmer_id "
+             "JOIN agricultural_plans a ON a.plot_id=p.plot_id "
+             "LEFT JOIN agricultural_plan_harvests h ON h.plan_id=a.plan_id "
+             "WHERE f.assigned_officer_id=%s AND u.role='farmer' AND u.status='active'")
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        # Harvest plan_id is unique, so this join counts each plan exactly once.
+        cursor.execute("SELECT COUNT(a.plan_id) AS seasonal_plan_count, "
+                       "COUNT(h.plan_id) AS reported_harvest_count" + scope,
+                       (agricultural_officer_id,))
+        counts = cursor.fetchone()
+        cursor.execute("SELECT f.farmer_id, u.first_name, u.last_name, p.plot_name, "
+                       "a.planting_year, a.planting_season" + scope +
+                       " AND h.plan_id IS NOT NULL "
+                       "ORDER BY h.updated_at DESC, h.created_at DESC, a.plan_id DESC LIMIT 5",
+                       (agricultural_officer_id,))
+        recent = [{"farmer_id": row["farmer_id"],
+                   "farmer_name": f"{row['first_name']} {row['last_name']}".strip(),
+                   "plot_name": row["plot_name"], "planting_year": row["planting_year"],
+                   "planting_season": row["planting_season"]} for row in cursor.fetchall()]
+        return {"ok": True, "seasonal_plan_count": int(counts["seasonal_plan_count"]),
+                "reported_harvest_count": int(counts["reported_harvest_count"]),
+                "recent_harvests": recent}
+    except Exception:
+        logger.error("Assigned farmer activity retrieval failed.")
+        return {"ok": False, "code": "database_error", "message": "Activity could not be loaded. Please retry."}
+    finally:
+        for resource in (cursor, connection):
+            if resource is not None:
+                try:
+                    resource.close()
+                except Exception:
+                    logger.warning("Assigned activity cleanup failed.")
 
 
 def get_assigned_farmers(agricultural_officer_id):
@@ -67,7 +107,7 @@ def get_assigned_farmer_plots(agricultural_officer_id, farmer_id):
         # one connection followed by an unscoped plot read on another. LEFT JOIN
         # distinguishes an assigned farmer with zero plots from an inaccessible one.
         cursor.execute(
-            "SELECT f.farmer_id, p.plot_id, p.plot_name, p.area_ha, "
+            "SELECT f.farmer_id, p.plot_id, p.plot_name, p.area_acres, "
             "p.location, p.soil_type, p.farming_type, p.county, p.sub_county, p.ward FROM farmers AS f "
             "JOIN users AS u ON u.user_id = f.user_id "
             "LEFT JOIN farm_plots AS p ON p.farmer_id = f.farmer_id "
@@ -83,8 +123,7 @@ def get_assigned_farmer_plots(agricultural_officer_id, farmer_id):
         plots = [{
             "plot_id": row["plot_id"],
             "plot_name": row["plot_name"],
-            "area_ha": str(row["area_ha"]),
-            "area_acres": str(Decimal(str(row["area_ha"])) / Decimal(str(ACRE_TO_HA))),
+            "area_acres": str(row["area_acres"]),
             "location": row["location"],
             "soil_type": row["soil_type"],
             "farming_type": row["farming_type"],
@@ -120,7 +159,7 @@ def get_assigned_farmer_plans(agricultural_officer_id, farmer_id, plot_id=None, 
         cursor = connection.cursor(dictionary=True)
         # Authorization and plan retrieval share a single assignment-scoped query.
         # LEFT JOIN retains accessible farmers/plots with no plans as an empty list.
-        query = ("SELECT a.*, p.area_ha FROM farmers f JOIN users u ON u.user_id=f.user_id "
+        query = ("SELECT a.*, p.area_acres FROM farmers f JOIN users u ON u.user_id=f.user_id "
                  "LEFT JOIN farm_plots p ON p.farmer_id=f.farmer_id "
                  "LEFT JOIN agricultural_plans a ON a.plot_id=p.plot_id "
                  "WHERE f.farmer_id=%s AND f.assigned_officer_id=%s "
@@ -150,3 +189,45 @@ def get_assigned_farmer_plans(agricultural_officer_id, farmer_id, plot_id=None, 
                     resource.close()
                 except Exception:
                     logger.warning("Assigned farmer plan cleanup failed.")
+
+
+def get_assigned_farmer_harvests(agricultural_officer_id, farmer_id):
+    """Read all seasons, including missing harvests, through current assignment."""
+    from app.services.harvest_service import serialize
+    if type(agricultural_officer_id) is not int or agricultural_officer_id <= 0:
+        raise ValueError("A validated officer profile ID is required")
+    connection = cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT a.plan_id, a.plot_id, a.planting_year, a.planting_season, "
+                       "p.plot_name, h.harvested_quantity_kg, h.area_acres_at_harvest, h.created_at, h.updated_at "
+                       "FROM farmers f JOIN users u ON u.user_id=f.user_id "
+                       "LEFT JOIN farm_plots p ON p.farmer_id=f.farmer_id "
+                       "LEFT JOIN agricultural_plans a ON a.plot_id=p.plot_id "
+                       "LEFT JOIN agricultural_plan_harvests h ON h.plan_id=a.plan_id "
+                       "WHERE f.farmer_id=%s AND f.assigned_officer_id=%s "
+                       "AND u.role='farmer' AND u.status='active' "
+                       "ORDER BY a.planting_year, CASE a.planting_season WHEN 'long_rains' THEN 0 ELSE 1 END, a.plan_id",
+                       (farmer_id, agricultural_officer_id))
+        rows = cursor.fetchall()
+        if not rows:
+            return {"ok": False, "code": "not_found", "message": "Farmer not found"}
+        records = []
+        for row in rows:
+            if row["plan_id"] is None:
+                continue
+            record = dict(row)
+            if row["harvested_quantity_kg"] is None:
+                record["actual_yield_kg_acre"] = None
+            else:
+                record = serialize(row)
+            records.append(record)
+        return {"ok": True, "farmer_id": farmer_id, "harvests": records}
+    except Exception:
+        logger.error("Assigned farmer harvest retrieval failed.")
+        return {"ok": False, "code": "database_error", "message": "Harvest records are unavailable"}
+    finally:
+        for resource in (cursor, connection):
+            if resource is not None:
+                resource.close()

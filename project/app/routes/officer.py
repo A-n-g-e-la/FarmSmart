@@ -6,7 +6,8 @@ from flask import Blueprint, g, jsonify, render_template, request, session
 from app.security import csrf_token, officer_required, valid_csrf
 from app.services.officer_authentication_service import authenticate_officer
 from app.services.officer_registration_service import register_officer
-from app.services.officer_farmer_service import get_assigned_farmers, get_assigned_farmer_plots, get_assigned_farmer_plans
+from app.services.officer_farmer_service import get_assigned_farmers, get_assigned_farmer_plots, get_assigned_farmer_plans, get_assigned_farmer_harvests
+from app.services.officer_farmer_service import get_assigned_activity
 
 
 officer_bp = Blueprint("officer", __name__, url_prefix="/officer")
@@ -22,9 +23,33 @@ def officer_cache_control(response):
 @officer_required
 def dashboard():
     if request.accept_mimetypes["text/html"] > request.accept_mimetypes["application/json"]:
-        return render_template("officer/landing.html")
+        return _workspace("overview")
     result = get_assigned_farmers(g.officer_identity["agricultural_officer_id"])
     return jsonify(result), 200 if result["ok"] else 503
+
+
+# Officer pages share the existing assignment-scoped read-only APIs.
+OFFICER_PAGES = {
+    "overview": ("Officer dashboard", "An overview of your assigned farmers and their registered land."),
+    "farmers": ("Assigned Farmers", "Select a farmer to view their information and related records."),
+    "plots": ("Farm Plots", "View plot details for farmers currently assigned to you."),
+    "plans": ("Seasonal Plans", "Read saved seasonal plans, fertilizer inputs and planned costs."),
+    "choices": ("Saved Fertilizer Choices", "Review the preferred fertilizer choices saved by assigned farmers."),
+}
+
+
+def _workspace(page):
+    title, description = OFFICER_PAGES[page]
+    return render_template("officer/landing.html", page=page, page_title=title, page_description=description)
+
+
+@officer_bp.get("/workspace/<page>")
+@officer_required
+def workspace_page(page):
+    if page not in OFFICER_PAGES:
+        from flask import abort
+        abort(404)
+    return _workspace(page)
 
 
 @officer_bp.get("/register-page")
@@ -41,6 +66,13 @@ def login_page():
 @officer_required
 def assigned_farmers():
     result = get_assigned_farmers(g.officer_identity["agricultural_officer_id"])
+    return jsonify(result), 200 if result["ok"] else 503
+
+
+@officer_bp.get("/api/activity")
+@officer_required
+def assigned_activity():
+    result = get_assigned_activity(g.officer_identity["agricultural_officer_id"])
     return jsonify(result), 200 if result["ok"] else 503
 
 
@@ -142,4 +174,11 @@ def assigned_plot_plans(farmer_id, plot_id):
 @officer_required
 def assigned_plan(farmer_id, plan_id):
     result = get_assigned_farmer_plans(g.officer_identity["agricultural_officer_id"], farmer_id, plan_id=plan_id)
+    return jsonify(result), 200 if result["ok"] else 404 if result["code"] == "not_found" else 503
+
+
+@officer_bp.get("/api/farmers/<int:farmer_id>/harvests")
+@officer_required
+def assigned_harvests(farmer_id):
+    result = get_assigned_farmer_harvests(g.officer_identity["agricultural_officer_id"], farmer_id)
     return jsonify(result), 200 if result["ok"] else 404 if result["code"] == "not_found" else 503

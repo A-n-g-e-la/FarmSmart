@@ -1,5 +1,5 @@
 -- Manual additive schema change. Review before applying to the existing database.
--- Requires the backend farm_plots table (plot_id BIGINT UNSIGNED, area_ha).
+-- Requires the backend farm_plots table (plot_id BIGINT UNSIGNED, canonical area_acres).
 -- No existing tables are altered, dropped or reset.
 
 CREATE TABLE agricultural_plans (

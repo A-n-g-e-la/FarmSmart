@@ -27,7 +27,8 @@ same assignment is a harmless no-op. Neither command was run on development data
 
 ## Officer read endpoints
 
-- GET `/officer/dashboard` returns the reused assigned-farmer JSON listing.
+- GET `/officer/dashboard` serves the integrated HTML dashboard when HTML is
+  preferred, or the reused assigned-farmer JSON listing for API clients.
 - GET `/officer/api/farmers` lists assigned, active farmers with plot counts.
 - GET `/officer/api/farmers/<farmer_id>/plots` reads their plots.
 - GET `/officer/api/farmers/<farmer_id>/plans` reads their seasonal plans.
@@ -43,8 +44,8 @@ Only allowlisted farmer/plot fields and agricultural-plan business data are
 returned, including product price snapshots and a separately saved choice.
 Passwords, hashes and unrelated farmer accounts are never returned.
 
-Plots use canonical area_ha and derived acreage, with current administrative
-location fields. Plan serialization reuses the agricultural-plan SQL model.
+Plots use canonical area_acres, preserving six-place decimal text, with current
+administrative location fields. Plan serialization reuses the agricultural-plan SQL model.
 Officer reads do not call farmer mutation services, save comparisons, change
 plans or clear selections. Write methods on officer read endpoints return 405;
 officer-only sessions cannot use the farmer-owned mutation routes. Every officer
@@ -55,16 +56,15 @@ and absolute session expiry/revalidation from the recovered implementation.
 
 No new database changes are required: the backend schema already includes
 users.email/status/role, agricultural_officers.approved_at, and
-farmers.assigned_officer_id with the appropriate relationships. Previously
-prepared agricultural-plan and canonical-plot schema changes must have been
-reviewed/applied before their read endpoints can work. No database schema or
-development records were changed by this feature.
+farmers.assigned_officer_id with the appropriate relationships. The existing
+area_acres plot schema is retained; migration 004 is inapplicable. The three
+missing agricultural-plan tables remain a separately approved prerequisite for
+plan reads. No database schema or development records were changed by this feature.
 
-The dashboard here is JSON; officer HTML pages remain a frontend integration
-task. Farmer registration-template/static-asset regression failures already
-documented on backend remain separate. Assisted registration is deferred: any
-future assisted flow must let the farmer privately choose their password;
-officers do not generate farmer passwords.
+Officer HTML pages and the read-only dashboard are now integrated. The earlier
+farmer registration-template/static-asset failures are resolved. In-person
+registration assistance uses ordinary farmer registration and private farmer
+password entry, with no special endpoint or automatic officer assignment.
 
 Tests recover registration, approval, assignment and session suites, use mocks
 and an isolated in-memory database, and block live MySQL. MySQL-specific row-lock

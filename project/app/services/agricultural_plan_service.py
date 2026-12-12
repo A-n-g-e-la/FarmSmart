@@ -5,7 +5,7 @@ an owner ID supplied in JSON. Internal calculation services stay reusable.
 """
 
 import logging
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from mysql.connector import Error, IntegrityError
 
@@ -92,7 +92,7 @@ def _owned_plot(cursor, farmer_id, plot_id):
     return plot
 
 
-def _validate_plan(data, area_ha):
+def _validate_plan(data, area_acres):
     object_input(data, "plan")
     unknown = set(data) - (EDITABLE | {"planting_year", "planting_season"})
     if unknown:
@@ -104,11 +104,11 @@ def _validate_plan(data, area_ha):
     for name in ("farmgate_price_kes_kg", "seed_cost_kes", "labour_cost_kes", "other_cost_kes"):
         values[name] = number(data.get(name), name)
     prices = data.get("prices", {})
-    calculated = calculate_product_plan(data.get("fertilizers"), area_ha=area_ha, prices=prices)
+    calculated = calculate_product_plan(data.get("fertilizers"), area_acres=area_acres, prices=prices)
     # Validate representable whole-plot costs without inventing a yield estimate.
     calculate_plot_roi(0, values["farmgate_price_kes_kg"], calculated["cost_kes"],
                        values["seed_cost_kes"], values["labour_cost_kes"], values["other_cost_kes"],
-                       area_ha=area_ha)
+                       area_acres=area_acres)
     products = []
     for product in calculated["products"]:
         if len(product["product"]) > 100:
@@ -142,7 +142,7 @@ def _plan_input(plan):
 def _compare(plan):
     data = _plan_input(plan)
     return compare_plot_plans({
-        "plot": {"area_ha": plan["area_ha"]},
+        "plot": {"area_acres": plan["area_acres"]},
         "management": {"variety": plan["variety"], "fertilizers": data["fertilizers"]},
         "prices": data["prices"], "farmgate_price_kes_kg": plan["farmgate_price_kes_kg"],
         "costs": {"seed_kes": plan["seed_cost_kes"], "labour_kes": plan["labour_cost_kes"],
@@ -153,7 +153,8 @@ def _compare(plan):
 def create_plan(farmer_id, plot_id, data):
     with _transaction() as cursor:
         plot = _owned_plot(cursor, farmer_id, plot_id)
-        values, products = _validate_plan(data, float(plot["area_ha"]))
+        # MariaDB returns DECIMAL; pass exact text to the existing calculators.
+        values, products = _validate_plan(data, str(plot["area_acres"]))
         if model.find_season(cursor, plot_id, values["planting_year"], values["planting_season"]):
             raise DuplicateSeason("A plan already exists for this plot, year and season")
         try:
@@ -194,7 +195,7 @@ def update_plan(farmer_id, plan_id, changes):
     with _transaction() as cursor:
         existing = _owned_plan(cursor, farmer_id, plan_id)
         data = {**_plan_input(existing), **changes}
-        values, products = _validate_plan(data, existing["area_ha"])
+        values, products = _validate_plan(data, existing["area_acres"])
         model.update_plan(cursor, plan_id, values)
         model.replace_products(cursor, plan_id, products)
         model.clear_selection(cursor, plan_id)
@@ -204,6 +205,10 @@ def update_plan(farmer_id, plan_id, changes):
 def delete_plan(farmer_id, plan_id):
     with _transaction() as cursor:
         _owned_plan(cursor, farmer_id, plan_id)
+        from app.models.harvest_record import get_record
+        if get_record(cursor, plan_id) is not None:
+            from app.services.harvest_service import HarvestConflict
+            raise HarvestConflict("This plan has a recorded harvest and cannot be deleted")
         model.delete_plan(cursor, plan_id)
     return {"deleted_plan_id": plan_id}
 
@@ -214,13 +219,37 @@ def compare_saved_plan(farmer_id, plan_id):
         return {"plan_id": plan_id, **_compare(plan)}
 
 
-def select_scenario(farmer_id, plan_id, scenario_id):
-    if not isinstance(scenario_id, str):
-        raise ValueError("scenario_id must identify an evaluated option")
+def prepare_scenario_selection(farmer_id, plan_id, scenario_id):
+    """Evaluate a confirmation snapshot without holding USSD credential locks."""
     with _transaction() as cursor:
         plan = _owned_plan(cursor, farmer_id, plan_id)
         scenario = next((row for row in _compare(plan)["scenarios"] if row["scenario_id"] == scenario_id), None)
         if scenario is None or scenario["status"] != "available":
             raise ValueError("Select an available scenario evaluated for this plan")
-        model.save_selection(cursor, plan_id, scenario)
-        return _owned_plan(cursor, farmer_id, plan_id)["selection"]
+        return {"plan": plan, "scenario": scenario}
+
+
+def select_scenario(farmer_id, plan_id, scenario_id, *, cursor=None, prepared=None):
+    """Save normally, or join the caller's atomic USSD transaction.
+
+    Only internal USSD code supplies both a cursor and an evaluated snapshot.
+    Recheck the complete locked plan before using that snapshot; never run ML
+    while the USSD transaction holds credential/session locks. The caller owns
+    commit/rollback when a cursor is supplied. HTTP callers remain unchanged.
+    """
+    if not isinstance(scenario_id, str):
+        raise ValueError("scenario_id must identify an evaluated option")
+    if (cursor is None) != (prepared is None):
+        raise ValueError("A joined selection requires a prepared snapshot")
+    with (_transaction() if cursor is None else nullcontext(cursor)) as active_cursor:
+        plan = _owned_plan(active_cursor, farmer_id, plan_id)
+        if prepared is None:
+            scenario = next((row for row in _compare(plan)["scenarios"] if row["scenario_id"] == scenario_id), None)
+        else:
+            if plan != prepared["plan"]:
+                raise ValueError("Plan changed after confirmation; compare again")
+            scenario = prepared["scenario"]
+        if scenario is None or scenario["status"] != "available" or scenario["scenario_id"] != scenario_id:
+            raise ValueError("Select an available scenario evaluated for this plan")
+        model.save_selection(active_cursor, plan_id, scenario)
+        return _owned_plan(active_cursor, farmer_id, plan_id)["selection"]

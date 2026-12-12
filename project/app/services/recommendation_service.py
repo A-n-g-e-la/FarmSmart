@@ -195,7 +195,7 @@ def compare_plot_plans(data):
     costs: seed_kes, labour_kes and other_kes for the whole plot (required).
     farmgate_price_kes_kg: supplied maize selling price.
     """
-    from app.services.feature_preparation_service import number, object_input
+    from app.services.feature_preparation_service import ACRE_TO_HA, number, object_input
     from app.services.fertilizer_service import calculate_product_plan
     from app.services.prediction_service import validate_model_inputs
     from app.services.roi_service import calculate_plot_roi
@@ -250,7 +250,8 @@ def compare_plot_plans(data):
             "fertilizer": {"products": items}, "nutrients_kg_ha": None,
             "fertilizer_cost_kes": None,
             "status": "unavailable", "unavailable_reason": None,
-            "predicted_yield_kg_ha": None, "expected_production_kg": None,
+            "unavailable_explanation": None,
+            "predicted_yield_kg_ha": None, "predicted_yield_kg_acre": None, "expected_production_kg": None,
             "total_cost_kes": None, "revenue_kes": None, "net_profit_kes": None, "roi_percent": None,
         }
         try:
@@ -258,12 +259,16 @@ def compare_plot_plans(data):
         except ValueError as exc:
             # The original plan was validated; scaling can exceed service limits.
             row["unavailable_reason"] = f"Scaled product plan cannot be evaluated: {exc}"
+            row["unavailable_explanation"] = "Scaled fertilizer inputs failed validation."
             results.append(row)
             continue
         reason = unsupported_nutrient_reason(fertilizer["nutrients_kg_ha"], limits)
         row.update(fertilizer=fertilizer, nutrients_kg_ha=fertilizer["nutrients_kg_ha"],
                    fertilizer_cost_kes=fertilizer["cost_kes"],
                    status="unavailable" if reason else "available", unavailable_reason=reason)
+        if reason:
+            names = {"N": "Nitrogen", "P": "Phosphorus", "K": "Potassium"}
+            row["unavailable_explanation"] = ", ".join(names[part.split("=", 1)[0]] for part in reason.split("; ")) + " outside model limits."
         if not reason:
             prediction = predict_maize_yield({**fertilizer["nutrients_kg_ha"], "Variety": variety})
             financial = calculate_plot_roi(
@@ -273,12 +278,14 @@ def compare_plot_plans(data):
                 other_cost_kes=cost_values["other_kes"],
             )
             row.update(financial)
+            # Presentation only: keep the model rate and whole-plot finances intact.
+            row["predicted_yield_kg_acre"] = row["predicted_yield_kg_ha"] * ACRE_TO_HA
         results.append(row)
     return {
         "ok": True, "model_status": "experimental_comparison", "area_ha": area_ha,
         "variety": variety, "scenarios": results, "model_limits_kg_ha": limits,
         "warnings": warnings,
-        "units": {"yield": "kg/ha", "production": "kg per whole plot",
+        "units": {"yield": "kg/ha", "display_yield": "kg/acre", "production": "kg per whole plot",
                   "product_quantity": "kg per whole plot", "costs_and_returns": "KES per whole plot",
                   "nutrient_rates": "kg/ha", "roi": "percent"},
     }

@@ -1,5 +1,68 @@
 # Frontend integration review
 
+## Current farmer workspace (backend)
+
+The farmer website now uses separate authenticated Jinja pages with a shared
+sidebar and mobile menu. `/farmer/home` remains the HTML dashboard when HTML
+is requested and preserves its existing JSON identity contract. Other pages:
+
+| Route | Purpose |
+| --- | --- |
+| `/farmer/workspace/plots` | Existing acres-based plot CRUD and dependent location dropdowns |
+| `/farmer/workspace/plans` | Plot cards, saved-plan details and explicit Create/Edit actions |
+| `/farmer/workspace/comparisons` | Existing five-scenario estimates, chart and preferred-choice action |
+| `/farmer/workspace/history` | Read-only saved planning records, plot/year filters and plan links |
+| `/farmer/workspace/pin` | PIN status and explicit setup/change action |
+| `/farmer/workspace/account` | Allowlisted information for the authenticated account |
+
+Plan links use `?plot=<id>&plan=<id>` only as selection hints. They select from
+the existing owned plot/plan responses; query IDs never grant access. The
+existing farm-plots.js picker remains the sole active plot selection controller.
+The plan editor keeps its revision checks, dirty state, cancelled-switch
+restoration and comparison invalidation. Sidebar navigation confirms discarding
+dirty edits; browser navigation also warns. Successful logout can leave without
+a second warning; a failed logout retains the draft.
+
+Dashboard counts and history reuse `/farmer/plots` and each owned plot's existing
+plan-list endpoint. There are no new data APIs, schema changes or calculations.
+A chart request is made only after choosing a saved plan. Chart.js 4.4.8 is
+vendored under `app/static/vendor/` with its MIT license, so no CDN is required
+at runtime. Charts use the existing comparison response's estimated total
+yield in kg/ha; plain-text figures remain available if charts cannot load.
+History is seasonal planning history, not actual harvests, sales or immutable
+prediction snapshots. It displays stored product quantities, available planned
+costs and saved preferences. No history chart or new financial formula is added.
+
+PIN status reads only whether the authenticated farmer has a configured PIN;
+no hash is returned. The existing protected PIN POST, password checks and rate
+limits remain unchanged. Success redirects to PIN Settings with the form closed.
+Account information is read-only because no existing profile-edit or password
+recovery workflow is available. Both settings pages return safe unavailable
+states if their read-only queries fail.
+
+Regression checks use Node tests, Python mocks/in-memory SQLite and the optional
+isolated Edge driver. Run from `project/`:
+
+```powershell
+$files = @(Get-ChildItem tests/frontend/*.test.cjs | ForEach-Object { $_.FullName })
+node --test $files
+.venv/Scripts/python.exe -B -m unittest discover -s tests -p 'test_*.py'
+.venv/Scripts/python.exe -B tests/browser_frontend_smoke.py
+```
+
+These commands exclude the explicit one-time `tests/mariadb_integration.py`
+runner. Do not rerun that runner against the populated MariaDB test database.
+The browser utility uses synthetic in-memory records and blocks live MySQL.
+
+## Historical integration notes
+
+Current design update: the approved acres reconciliation supersedes the original
+hectare-storage assumptions recorded below. Farmer forms now accept/display
+acres only; plot and plan APIs expose stored area_acres. Hectares are internal
+calculation values. No database migration was run. Migration 004 is inapplicable;
+the missing plan tables remain a separate deployment prerequisite. The remaining
+sections document the earlier frontend integration and its Git status at that time.
+
 ## Branch and reuse
 
 Integration branch: `feature/frontend-integration`, based on backend
@@ -195,3 +258,13 @@ No staged implementation changes. Status after the approved merge:
 ?? project/tests/test_homepage.py
 ?? project/tests/test_officer_registration_web.py
 ```
+
+## Published and local testing suites
+
+The testing results recorded in this document relate to the
+development version of FarmSmart. The published repository
+retains selected functional tests, while additional integration,
+performance and quality assurance tests are maintained locally.
+
+Some historical testing commands and file references may
+therefore require the complete local development test suite.

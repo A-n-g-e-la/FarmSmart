@@ -1,3 +1,6 @@
+-- INAPPLICABLE: current design stores area_acres DECIMAL(12,6). DO NOT RUN.
+-- Historical hectare-based migration retained below for reference only.
+
 -- MANUAL ONLY: not executed by Flask or tests.
 -- Apply to the CURRENT backend schema after verifying a restorable backup,
 -- pausing writers and confirming area_ha exists and area_acres does not.

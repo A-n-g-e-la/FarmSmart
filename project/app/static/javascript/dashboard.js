@@ -51,6 +51,7 @@
           showError("Unable to confirm logout. Please reload the page and try again.");
           return;
         }
+        document.dispatchEvent?.(new CustomEvent("farmadvis:logged-out"));
         window.location.assign("/farmer/login-page");
         succeeded = true;
       }

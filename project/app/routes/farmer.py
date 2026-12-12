@@ -8,10 +8,12 @@ from flask import Blueprint, flash, g, jsonify, redirect, render_template, reque
 from app.security import csrf_token, farmer_required, valid_csrf
 from app.services.authentication_service import authenticate_farmer
 from app.services.registration_service import register_farmer
+from app.services.farmer_ussd_pin_service import save_farmer_ussd_pin
 from app.services.farm_plot_service import (
     get_farmer_plots, get_farmer_plot, register_farmer_plot, update_farmer_plot, delete_farmer_plot,
 )
 from app.config.plot_options import PLOT_OPTIONS
+from app.db import get_db_connection
 
 
 farmer_bp = Blueprint("farmer", __name__, url_prefix="/farmer")
@@ -82,7 +84,7 @@ def update_plot(plot_id):
 
 @farmer_bp.after_request
 def plot_cache_control(response):
-    if request.path.startswith("/farmer/plots"):
+    if request.path.startswith("/farmer/plots") or request.path == "/farmer/ussd-pin":
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -206,8 +208,7 @@ def login():
 @farmer_required
 def home():
     if request.accept_mimetypes["text/html"] > request.accept_mimetypes["application/json"]:
-        return render_template("farmer/dashboard.html", farmer_name=None,
-                               logout_csrf_token=csrf_token("logout"), plot_options=PLOT_OPTIONS), 200, {"Cache-Control": "no-store"}
+        return _workspace("overview")
     return jsonify({"ok": True, "message": "Farmer authentication confirmed.",
                     "identity": g.farmer_identity, "csrf_token": csrf_token("logout")}), 200, {"Cache-Control": "no-store"}
 
@@ -226,3 +227,83 @@ def logout():
         return jsonify({"ok": False, "code": "csrf_error", "message": "The request could not be verified."}), 400
     session.clear()
     return jsonify({"ok": True, "message": "Logged out successfully."}), 200, {"Cache-Control": "no-store"}
+
+
+# Separate pages share the existing authenticated API and session protections.
+WORKSPACE_PAGES = {
+    "overview": ("Your farm at a glance", "Review your plots, seasonal plans and estimated outcomes."),
+    "plots": ("My Farm Plots", "Manage your land. Plot sizes are stored in acres."),
+    "plans": ("Seasonal Plans", "Choose a plot, then create or edit a seasonal plan."),
+    "comparisons": ("Fertilizer Comparisons", "Compare five estimated outcomes for a saved seasonal plan."),
+    "history": ("Planning History", "Browse your stored seasonal plans and saved preferences."),
+    "pin": ("USSD PIN Settings", "Manage the separate PIN used for FarmAdvis USSD."),
+    "account": ("Account Settings", "Your registered farmer account information."),
+}
+
+
+def _workspace(page, error=None, status=200):
+    account, pin_configured = None, None
+    if page in ("account", "pin"):
+        db = cursor = None
+        try:
+            db = get_db_connection()
+            cursor = db.cursor(dictionary=True)
+            if page == "account":
+                cursor.execute("SELECT u.first_name, u.last_name, u.phone_number, f.location "
+                               "FROM users u JOIN farmers f ON f.user_id=u.user_id "
+                               "WHERE u.user_id=%s AND f.farmer_id=%s",
+                               (g.farmer_identity["user_id"], g.farmer_identity["farmer_id"]))
+                account = cursor.fetchone()
+            else:
+                cursor.execute("SELECT pin_hash IS NOT NULL AS configured FROM farmer_ussd_credentials "
+                               "WHERE farmer_id=%s", (g.farmer_identity["farmer_id"],))
+                row = cursor.fetchone()
+                pin_configured = bool(row and row["configured"])
+        except Exception:
+            # No credentials or database diagnostics are sent to the browser.
+            pass
+        finally:
+            if cursor is not None: cursor.close()
+            if db is not None: db.close()
+    title, description = WORKSPACE_PAGES[page]
+    return render_template("farmer/dashboard.html", page=page, page_title=title,
+                           page_description=description, account=account, pin_configured=pin_configured,
+                           logout_csrf_token=csrf_token("logout"), plot_options=PLOT_OPTIONS,
+                           ussd_pin_csrf_token=csrf_token("ussd_pin"), ussd_pin_error=error), status, {"Cache-Control":"no-store"}
+
+
+@farmer_bp.get("/workspace/<page>")
+@farmer_required
+def workspace_page(page):
+    if page not in WORKSPACE_PAGES:
+        from flask import abort
+        abort(404)
+    return _workspace(page)
+
+
+def _pin_dashboard(error, status):
+    return _workspace("pin", error, status)
+
+
+@farmer_bp.post("/ussd-pin")
+@farmer_required
+def ussd_pin():
+    request.max_content_length = 4096
+    request.max_form_memory_size = 4096
+    if request.mimetype != "application/x-www-form-urlencoded":
+        return _pin_dashboard("Submit the form from USSD PIN Settings.", 415)
+    form = request.form
+    fields = {"csrf_token", "web_password", "ussd_pin", "pin_confirmation"}
+    if set(form) != fields or any(len(form.getlist(field)) != 1 for field in form):
+        return _pin_dashboard("Complete the USSD PIN form and try again.", 400)
+    if not valid_csrf("ussd_pin", form["csrf_token"]):
+        return _pin_dashboard("Your form expired or could not be verified. Please reload and try again.", 403)
+    identity = g.farmer_identity
+    result = save_farmer_ussd_pin(identity["user_id"], identity["farmer_id"],
+                                  form["web_password"], form["ussd_pin"], form["pin_confirmation"])
+    if result["ok"]:
+        session.pop("ussd_pin_csrf", None)
+        session.pop("ussd_pin_csrf_issued", None)
+        flash("Your USSD PIN was saved. Previous USSD sessions have been ended.", "ussd_pin")
+        return redirect(url_for("farmer.workspace_page", page="pin"), code=303)
+    return _pin_dashboard(result["message"], {"validation": 400, "password": 403, "locked": 429}.get(result["code"], 503))

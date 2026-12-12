@@ -37,14 +37,6 @@
   const editStatus = document.getElementById("edit-plot-status");
   const editError = document.getElementById("edit-plot-error");
   const editFields = Object.fromEntries(Object.keys(fields).map((name) => [name, document.getElementById(`edit-${name}`)]));
-  const areaUnit = document.getElementById("plot-area-unit");
-  const editAreaUnit = document.getElementById("edit-plot-area-unit");
-  function areaPayload(data, unit) {
-    if (unit === "ha" && Object.hasOwn(data, "area_acres")) {
-      data.area_ha = data.area_acres; delete data.area_acres;
-    }
-    return data;
-  }
   const administrative = ["county", "sub_county", "ward"];
 
   function selectOptions(select, choices, value = "", legacy = false) {
@@ -84,6 +76,9 @@
   let editSaving = false;
   let selectedPlotId = null;
   let selectionRevision = 0;
+  let initialSelection = false;
+  const page = document.body?.dataset?.page;
+  const requestedPlot = ["plans","comparisons"].includes(page) ? new URLSearchParams(window.location.search).get("plot") : null;
   let availablePlots = new Map();
   let plotControls = new Map();
   let saving = false;
@@ -125,7 +120,7 @@
         editBaseline[name] = editFields[name].value;
         continue;
       }
-      let value = (name === "area_acres" && editAreaUnit?.value === "ha" ? plot.area_ha : plot[name]) ?? "";
+      let value = plot[name] ?? "";
       // Preserve the complete server value when opening the editor.
       if (name === "area_acres" && value.includes(".")) value = value.replace(/0+$/, "").replace(/\.$/, "");
       editFields[name].value = value;
@@ -227,22 +222,18 @@
       if (!wards.length) errors.sub_county = "Select a sub-county.";
       if (!wards.includes(data.ward)) errors.ward = "Select a ward belonging to this sub-county.";
     }
-    if (Object.hasOwn(data, "area_acres") && (data.area_acres.length > 32 || !/^[0-9]+(\.[0-9]{1,3})?$/.test(data.area_acres)
-        || Number(data.area_acres) < 0.001 || Number(data.area_acres) > 999999.999)) {
-      errors.area_acres = "Use acres from 0.001 to 999999.999 with at most 3 decimal places.";
-    }
-    if (Object.hasOwn(data, "area_ha") && (!/^[0-9]+(\.[0-9]{1,14})?$/.test(data.area_ha)
-        || Number(data.area_ha) < 0.0001 || Number(data.area_ha) > 10000)) {
-      errors.area_acres = "Use 0.0001 to 10000 hectares with up to 14 decimal places.";
+    if (Object.hasOwn(data, "area_acres") && (data.area_acres.length > 32 || !/^[0-9]+(\.[0-9]{1,6})?$/.test(data.area_acres)
+        || Number(data.area_acres) <= 0 || Number(data.area_acres) > 999999.999999)) {
+      errors.area_acres = "Use positive acres up to 999999.999999 with at most 6 decimal places.";
     }
     return errors;
   }
 
-  // Display a six-place acreage summary; retain full server precision for editing.
+  // Reuse exact millionths-of-an-acre totals for the stored six-place values.
   function millionths(value) {
-    if (typeof value !== "string" || !/^[0-9]{1,8}(\.[0-9]{1,28})?$/.test(value)) throw new Error();
+    if (typeof value !== "string" || !/^[0-9]{1,6}(\.[0-9]{1,6})?$/.test(value)) throw new Error();
     const [whole, fraction = ""] = value.split(".");
-    const amount = BigInt(whole) * 1000000n + BigInt(fraction.slice(0, 6).padEnd(6, "0"));
+    const amount = BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, "0"));
     if (amount <= 0n) throw new Error();
     return amount;
   }
@@ -329,13 +320,16 @@
       button.addEventListener("click", () => {
         if (expired || !availablePlots.has(plot.plot_id)) return;
         if (selectedPlotId !== plot.plot_id) {
+          if (document.dispatchEvent && !document.dispatchEvent(new CustomEvent("farmadvis:before-plot-select", {
+            detail: {plotId: plot.plot_id}, cancelable: true,
+          }))) return;
           selectionRevision++;
           closeEdit();
           editStatus.textContent = "";
         }
         selectedPlotId = plot.plot_id;
         updateSelection();
-        document.dispatchEvent?.(new CustomEvent("farmadvis:plot-selected", {detail: {plotId: plot.plot_id}}));
+        document.dispatchEvent?.(new CustomEvent("farmadvis:plot-selected", {detail: {plotId: plot.plot_id, plotName: plot.plot_name}}));
       });
       nextControls.set(plot.plot_id, { button, indicator });
       item.append(button);
@@ -346,14 +340,26 @@
     availablePlots = nextPlots;
     plotControls = nextControls;
     updateSelection();
-    document.dispatchEvent?.(new CustomEvent("farmadvis:plots-refreshed"));
+    document.dispatchEvent?.(new CustomEvent("farmadvis:plots-refreshed", {detail: {
+      plotId: selectedPlotId, plotName: availablePlots.get(selectedPlotId)?.plot_name,
+    }}));
     count.textContent = String(plots.length);
     total.textContent = `${area / 1000000n}.${String(area % 1000000n).padStart(6, "0")} acres`;
     empty.hidden = plots.length !== 0;
+    if (["plans","comparisons"].includes(page) && !plots.length) {
+      empty.replaceChildren(document.createTextNode("Create a farm plot before planning. "));
+      const link = document.createElement("a"); link.href = "/farmer/workspace/plots"; link.textContent = "Add Farm Plot"; empty.append(link);
+    }
+    if (!initialSelection && requestedPlot && nextControls.has(Number(requestedPlot))) {
+      initialSelection = true; nextControls.get(Number(requestedPlot)).button.click();
+    }
   }
 
-  async function loadPlots() {
+  async function loadPlots({automatic = false} = {}) {
     if (loading || expired) return;
+    if (document.dispatchEvent && !document.dispatchEvent(new CustomEvent("farmadvis:before-plots-refresh", {
+      detail: {automatic}, cancelable: true,
+    }))) return;
     loading = true;
     syncControls();
     loadError.hidden = true;
@@ -386,7 +392,7 @@
     if (saving || editSaving || loading || expired || panel.hidden) return;
     formError.hidden = true;
     formStatus.textContent = "";
-    const data = areaPayload(Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.value.trim()])), areaUnit?.value);
+    const data = Object.fromEntries(Object.entries(fields).map(([name, input]) => [name, input.value.trim()]));
     const errors = validatePlotInputs(data);
     for (const name of Object.keys(fields)) fieldError(name, errors[name] || "");
     if (Object.keys(errors).length) {
@@ -417,8 +423,8 @@
         const invalid = result && result.errors;
         // Map only known fields to fixed messages; never render server HTML/diagnostics.
         for (const name of Object.keys(fields)) {
-          if (invalid && (Object.hasOwn(invalid, name) || (name === "area_acres" && invalid.area_ha))) fieldError(name, name === "area_acres"
-            ? "Use acres from 0.001 to 999999.999 with at most 3 decimal places."
+          if (invalid && (Object.hasOwn(invalid, name))) fieldError(name, name === "area_acres"
+            ? "Use positive acres up to 999999.999999 with at most 6 decimal places."
             : `Check this field (maximum ${name === "location" ? 150 : 100} characters).`);
         }
         showError(formError, "Please check your plot details and the highlighted fields.", true);
@@ -431,7 +437,7 @@
         locationOptions(fields);
         formStatus.textContent = "Farm plot registered successfully.";
         registered = true;
-        await loadPlots();
+        await loadPlots({automatic: true});
       }
     } catch {
       showError(formError, expired ? "Your session could not be verified. Please log in again."
@@ -456,7 +462,6 @@
     if (administrative.some((name) => Object.hasOwn(changes, name))) {
       for (const name of administrative) changes[name] = editFields[name].value;
     }
-    areaPayload(changes, editAreaUnit?.value);
     const errors = validatePlotInputs(changes);
     for (const name of Object.keys(editFields)) fieldError(name, errors[name] || "", editFields, "edit-");
     if (Object.keys(errors).length) { showError(editError, "Please check the highlighted fields.", true); return; }
@@ -489,12 +494,12 @@
       if (response.ok && data && data.ok === true && data.plot_id === targetId) {
         updated = true;
         if (currentEditor()) { closeEdit(); editStatus.textContent = "Farm plot updated successfully."; }
-        await loadPlots();
+        await loadPlots({automatic: true});
       } else if (currentEditor()) {
         if (response.status === 400) {
           for (const name of Object.keys(editFields)) {
-            if (data && data.errors && (Object.hasOwn(data.errors, name) || (name === "area_acres" && data.errors.area_ha))) fieldError(name, name === "area_acres"
-              ? "Use acres from 0.001 to 999999.999 with at most 3 decimal places."
+            if (data && data.errors && (Object.hasOwn(data.errors, name))) fieldError(name, name === "area_acres"
+              ? "Use positive acres up to 999999.999999 with at most 6 decimal places."
               : `Check this field (maximum ${name === "location" ? 150 : 100} characters).`, editFields, "edit-");
           }
           showError(editError, "Please check the highlighted plot details.", true);
@@ -503,7 +508,7 @@
         } else if (response.status === 404) {
           const failureSelectionRevision = selectionRevision;
           closeEdit();
-          await loadPlots();
+          await loadPlots({automatic: true});
           // Refresh may clear a missing plot; only a user switch invalidates its feedback.
           if (!expired && selectionRevision === failureSelectionRevision
               && (selectedPlotId === targetId || selectedPlotId === null)) {
@@ -525,13 +530,6 @@
       if (updated && selectedPlotId === targetId && !editButton.hidden) editButton.focus();
     }
   });
-  editAreaUnit?.addEventListener("change", () => {
-    const plot = availablePlots.get(editPlotId);
-    if (plot) {
-      editFields.area_acres.value = editAreaUnit.value === "ha" ? plot.area_ha : plot.area_acres;
-      editBaseline.area_acres = editFields.area_acres.value;
-    }
-  });
   const removeButton = document.getElementById("delete-plot");
   document.addEventListener?.("farmadvis:plot-selected", (event) => {
     if (removeButton) removeButton.hidden = !event.detail.plotId;
@@ -539,12 +537,15 @@
   removeButton?.addEventListener("click", async () => {
     const id = selectedPlotId;
     if (!id || !window.confirm("Delete this plot? Plots with seasonal plans cannot be deleted.")) return;
+    if (document.dispatchEvent && !document.dispatchEvent(new CustomEvent("farmadvis:before-plot-select", {
+      detail: {plotId: null}, cancelable: true,
+    }))) return;
     removeButton.disabled = true;
     try {
       const token = await api("/farmer/plots/csrf-token");
       const result = await api(`/farmer/plots/${id}`, {method: "DELETE", headers: {"X-CSRF-Token": token.data.csrf_token}});
       if (!result.response.ok) throw new Error(result.response.status === 409 ? "Delete the plot's seasonal plans first." : "Plot could not be deleted.");
-      selectedPlotId = null; await loadPlots();
+      selectedPlotId = null; await loadPlots({automatic: true});
     } catch (error) { showError(editError, error.message || "Plot could not be deleted."); }
     finally { removeButton.disabled = false; }
   });

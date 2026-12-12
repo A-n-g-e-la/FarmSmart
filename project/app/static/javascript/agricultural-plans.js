@@ -4,12 +4,48 @@
   const form = document.getElementById("agricultural-plan-form");
   if (!form) return;
   const el = (id) => document.getElementById(id);
+  const workspacePage = document.body?.dataset?.page;
+  const separatePage = workspacePage === "plans" || workspacePage === "comparisons";
+  let editorOpen = false, navigationConfirmed = false;
+  const requestedPlan = separatePage ? new URLSearchParams(window.location.search).get("plan") : null;
   const products = el("plan-products"), saved = el("saved-plan"), comparisons = el("plan-comparisons");
-  let plotId = null, planId = null, revision = 0, busy = false;
-  function message(text, error = false) {
+  let plotId = null, planId = null, revision = 0, busy = false, editorReady = false;
+  let dirty = false, editRevision = 0;
+  let selectedPlanValue = "";
+  let plotName = "";
+  function scenarioLabel(row) {
+    const names = {0:"No fertilizer", 75:"Reduced application", 100:"Current farmer plan",
+      125:"Increased application", 150:"Higher application"};
+    return `${names[row.scaling_percentage] || "Fertilizer option"} (${row.scaling_percentage}%)`;
+  }
+  function showPlotName() {
+    el("plan-plot-status").textContent = plotId ? `Plans for ${plotName || "selected plot"} #${plotId}`
+      : "Select one of your plots above to manage its plans.";
+  }
+  function discardConfirmed() {
+    return !dirty || window.confirm("You have unsaved changes. Discard them and continue?");
+  }
+  function syncControls() {
+    if (separatePage) {
+      form.hidden = !editorOpen || workspacePage === "comparisons";
+      el("open-plan-editor").hidden = workspacePage !== "plans" || !editorReady;
+      el("open-plan-editor").disabled = busy;
+      el("open-plan-editor").textContent = planId ? "Edit Seasonal Plan" : "Create Seasonal Plan";
+    }
+    el("plan-fields").disabled = busy || !editorReady;
+    saved.disabled = busy || !plotId;
+    for (const id of ["compare-plan", "delete-plan", "save-plan-choice"]) {
+      el(id).disabled = busy || !editorReady || !planId;
+    }
+    el("compare-plan").disabled ||= dirty;
+    el("save-plan-choice").disabled ||= dirty;
+  }
+  function message(text, error = false, needsLogin = false) {
     el("plan-message").textContent = error ? "" : text;
     el("plan-error").textContent = error ? text : "";
     el("plan-error").hidden = !error;
+    el("plan-login").hidden = !error || !needsLogin;
+    if (error) el("plan-error").focus();
   }
   async function api(url, method = "GET", data) {
     const controller = new AbortController();
@@ -18,15 +54,15 @@
       const headers = {Accept: "application/json"};
       if (method !== "GET") {
         const tokenResponse = await fetch("/farmer/agricultural-plans/csrf", {credentials:"same-origin",cache:"no-store",redirect:"error",signal:controller.signal});
-        if (!tokenResponse.ok) throw new Error("Your session could not be verified. Log in again.");
+        if (!tokenResponse.ok) throw Object.assign(new Error("Your session could not be verified. Log in again."), {needsLogin:tokenResponse.status === 401});
         const token = await tokenResponse.json();
         headers["X-CSRF-Token"] = token.csrf_token; headers["Content-Type"] = "application/json";
       }
       const response = await fetch(url, {method,headers,credentials:"same-origin",cache:"no-store",redirect:"error",
         signal:controller.signal,...(data === undefined ? {} : {body:JSON.stringify(data)})});
+      if (response.status === 401) throw Object.assign(new Error("Your session expired. Log in again."), {needsLogin:true});
       const result = await response.json();
       if (!response.ok || result.ok !== true) {
-        if (response.status === 401) throw new Error("Your session expired. Log in again.");
         if (response.status === 403) throw new Error("The request could not be verified. Try again.");
         if (response.status === 409) throw new Error("A plan already exists for this plot, year and season.");
         throw new Error(response.status === 400 ? (result.message || "Check the plan inputs.") : "The plan could not be loaded or saved. Refresh before retrying.");
@@ -34,14 +70,27 @@
       return result.result;
     } finally { clearTimeout(timer); }
   }
-  function clearComparisons() { comparisons.replaceChildren(); el("save-plan-choice").hidden = true; }
-  function resetEditor() {
-    planId = null; form.reset(); products.replaceChildren(); clearComparisons();
+  function clearComparisons() { document.dispatchEvent?.(new CustomEvent("farmadvis:comparisons-cleared")); comparisons.replaceChildren(); el("save-plan-choice").hidden = true; }
+  function markEdited() {
+    if (!editorReady) return;
+    dirty = true; editRevision++; clearComparisons(); syncControls();
+    message("Unsaved changes. Save the plan before comparing fertilizer options.");
+  }
+  for (const event of ["input", "change"]) form.addEventListener(event, (event) => {
+    if (["planting_year", "planting_season", "variety", "farmgate_price_kes_kg", "seed_cost_kes",
+      "labour_cost_kes", "other_cost_kes", "product", "quantity_kg", "N", "P2O5", "K2O",
+      "price_mode", "price", "bag_weight_kg"].includes(event.target.name)) markEdited();
+  });
+  function resetEditor(ready = false) {
+    dirty = false; editRevision++; editorOpen = false; navigationConfirmed = false;
+    planId = null; editorReady = ready; form.reset(); products.replaceChildren(); clearComparisons();
     form.elements.planting_year.value = String(new Date().getFullYear());
     form.elements.planting_year.disabled = false; form.elements.planting_season.disabled = false;
     el("plan-editor-title").textContent = "New seasonal plan";
     el("saved-selection").textContent = "";
+    if (separatePage) el("plan-summary").textContent = "";
     el("compare-plan").hidden = el("delete-plan").hidden = true;
+    syncControls();
   }
   function addProduct(product = {}) {
     const row = el("plan-product-template").content.firstElementChild.cloneNode(true);
@@ -55,45 +104,98 @@
     input("bag_weight_kg").value = quote.bag_weight_kg ?? 50;
     const syncBag = () => { input("bag_weight_kg").disabled = input("price_mode").value !== "price_kes_per_bag"; };
     input("price_mode").addEventListener("change",syncBag); syncBag();
-    row.querySelector(".remove-product").addEventListener("click",() => { if (!busy) row.remove(); });
+    row.querySelector(".remove-product").addEventListener("click",() => { if (!busy) { row.remove(); markEdited(); } });
     products.append(row);
   }
   async function loadPlans(id, version, selectedId = null) {
     const rows = await api(`/farmer/plots/${id}/agricultural-plans`);
     if (version !== revision) return;
-    saved.replaceChildren(new Option("New seasonal plan", ""), ...rows.map((p) => new Option(`${p.planting_year} · ${p.planting_season} · ${p.variety}`, String(p.plan_id))));
+    if (!selectedId && requestedPlan && rows.some((p) => String(p.plan_id) === requestedPlan)) selectedId = Number(requestedPlan);
+    saved.replaceChildren(new Option(workspacePage === "comparisons" ? "Choose a saved seasonal plan" : "New seasonal plan", ""), ...rows.map((p) => new Option(`${p.planting_year} · ${p.planting_season === "long_rains" ? "Long rains" : "Short rains"} · ${p.variety}`, String(p.plan_id))));
     saved.value = selectedId ? String(selectedId) : "";
+    selectedPlanValue = saved.value;
     if (selectedId) await loadPlan(selectedId,version);
+    else resetEditor(true);
   }
   async function loadPlan(id, version) {
+    resetEditor();
     const p = await api(`/farmer/agricultural-plans/${id}`);
-    if (version !== revision || p.plot_id !== plotId) return;
-    resetEditor(); planId = p.plan_id;
+    if (version !== revision) return;
+    if (p.plot_id !== plotId || p.plan_id !== id) throw new Error("The selected plan could not be verified.");
     for (const name of ["planting_year","planting_season","variety","farmgate_price_kes_kg","seed_cost_kes","labour_cost_kes","other_cost_kes"]) form.elements[name].value = p[name];
     form.elements.planting_year.disabled = form.elements.planting_season.disabled = true;
     p.fertilizers.forEach(addProduct);
+    if (separatePage) {
+      el("plan-summary").textContent = `${p.planting_year} / ${p.planting_season === "long_rains" ? "Long rains" : "Short rains"} / ${p.variety}. ${p.fertilizers.map((item) => `${item.product}: ${item.quantity_kg} kg`).join("; ") || "No fertilizer"}. Expected maize price: KES ${p.farmgate_price_kes_kg}/kg. Seed: KES ${p.seed_cost_kes}; labour: KES ${p.labour_cost_kes}; other: KES ${p.other_cost_kes}.`;
+    }
     el("plan-editor-title").textContent = "Edit saved seasonal plan";
-    el("saved-selection").textContent = p.selection ? `Saved choice: ${p.selection.scenario_id} (${p.selection.scaling_percentage}%).` : "No preferred option saved.";
+    el("saved-selection").textContent = p.selection ? `Saved choice: ${scenarioLabel(p.selection)}.` : "No preferred option saved.";
     el("compare-plan").hidden = el("delete-plan").hidden = false;
+    planId = p.plan_id; editorReady = true; syncControls();
   }
-  async function choosePlot(id) {
-    revision++; plotId = id; resetEditor(); saved.replaceChildren(); message("");
+  async function choosePlot(id, name = "") {
+    const version = ++revision;
+    plotId = id; plotName = name; resetEditor(); saved.replaceChildren(); selectedPlanValue = ""; message("");
     el("plan-workspace").hidden = !id;
-    el("plan-plot-status").textContent = id ? `Plans for selected plot #${id}` : "Select one of your plots above to manage its plans.";
-    if (id) try { await loadPlans(id,revision); } catch (error) { message(error.message,true); }
+    showPlotName();
+    if (id) try { await loadPlans(id,version); } catch (error) { if (version === revision) message(error.message,true,error.needsLogin); }
   }
-  document.addEventListener("farmadvis:plot-selected",(event) => choosePlot(event.detail.plotId));
-  document.addEventListener("farmadvis:plots-refreshed",() => { if (plotId && !busy) choosePlot(plotId); });
-  document.getElementById("logout-button")?.addEventListener("click",() => choosePlot(null));
-  el("add-plan-product").addEventListener("click",() => { if (!busy && products.children.length < 12) addProduct(); });
+  // The plot picker asks before changing its own highlighted selection.
+  document.addEventListener("farmadvis:before-plot-select",(event) => {
+    if (event.detail.plotId !== plotId && !discardConfirmed()) event.preventDefault();
+  });
+  document.addEventListener("farmadvis:before-plots-refresh",(event) => {
+    if (dirty && !event.detail?.automatic) {
+      event.preventDefault();
+      message("You have unsaved plan changes. Save them before refreshing plots.");
+    }
+  });
+  document.addEventListener("farmadvis:plot-selected",(event) => {
+    if (event.detail.plotId !== plotId) return choosePlot(event.detail.plotId,event.detail.plotName);
+  });
+  document.addEventListener("farmadvis:plots-refreshed",(event) => {
+    if (event?.detail?.plotId === plotId) { plotName = event.detail.plotName || plotName; showPlotName(); }
+    if (plotId && !busy && !dirty) return choosePlot(plotId,plotName);
+  });
+  if (separatePage) {
+    el("open-plan-editor").addEventListener("click", () => {
+      if (!busy && editorReady) { editorOpen = true; syncControls(); form.elements.variety.focus(); }
+    });
+    document.addEventListener("click", (event) => {
+      const link = event.target.closest?.("a[href]");
+      if (!link || link.getAttribute("href").startsWith("#") || event.ctrlKey || event.metaKey || link.target === "_blank") return;
+      if (!discardConfirmed()) event.preventDefault();
+      else navigationConfirmed = true;
+    });
+    document.addEventListener("farmadvis:logged-out", () => { navigationConfirmed = true; });
+    window.addEventListener("beforeunload", (event) => {
+      if (dirty && !navigationConfirmed) { event.preventDefault(); event.returnValue = ""; }
+    });
+  }
+  // Successful logout navigates away; a failed attempt must not erase this draft.
+  el("add-plan-product").addEventListener("click",() => {
+    if (!busy && editorReady && products.children.length < 12) { addProduct(); markEdited(); }
+  });
   saved.addEventListener("change",async () => {
     if (busy) return;
-    revision++; clearComparisons();
-    if (!saved.value) { resetEditor(); return; }
-    try { await loadPlan(Number(saved.value),revision); } catch (error) { message(error.message,true); }
+    if (saved.value === selectedPlanValue) return;
+    if (!discardConfirmed()) { saved.value = selectedPlanValue; return; }
+    selectedPlanValue = saved.value;
+    const version = ++revision;
+    message("");
+    if (!saved.value) { resetEditor(Boolean(plotId)); return; }
+    message("Loading selected plan...");
+    try {
+      await loadPlan(Number(saved.value),version);
+      if (version === revision) message("");
+    } catch (error) {
+      if (version !== revision) return;
+      resetEditor();
+      message("The selected plan could not be loaded. Choose another plan or New seasonal plan. " + error.message,true,error.needsLogin);
+    }
   });
   form.addEventListener("submit",async (event) => {
-    event.preventDefault(); if (!plotId || busy) return;
+    event.preventDefault(); if (!plotId || busy || !editorReady) return;
     if (!form.reportValidity()) return;
     const id = plotId, editing = planId, version = revision;
     const data = Object.fromEntries(["planting_year","planting_season","variety","farmgate_price_kes_kg","seed_cost_kes","labour_cost_kes","other_cost_kes"].map((name) => [name,form.elements[name].value]));
@@ -105,7 +207,17 @@
         const product = value("product").toUpperCase(), mode = value("price_mode");
         const item = {product,quantity_kg:value("quantity_kg")};
         const grade = Object.fromEntries(["N","P2O5","K2O"].map((key) => [key,value(key)]));
-        if (Object.values(grade).some(Boolean)) item.grade = grade;
+        if (Object.values(grade).some(Boolean)) {
+          const values = Object.values(grade);
+          if (values.some((v) => v === "")) throw new Error(`${product}: enter all three grade values (N, P2O5, K2O), including zeros.`);
+          if (values.some((v) => !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 100)
+              || values.reduce((sum, v) => sum + Number(v), 0) > 100) {
+            throw new Error(`${product}: grade percentages must be between 0 and 100, with a total no greater than 100.`);
+          }
+          item.grade = grade;
+        } else if (!Array.from(el("fertilizer-products").options).some((option) => option.value === product)) {
+          throw new Error(`${product}: provide all three grade values (N, P2O5, K2O) for a custom product, including zeros.`);
+        }
         if (mode === "total_cost_kes") item.total_cost_kes = value("price");
         else {
           const quote = {[mode]:value("price"),...(mode === "price_kes_per_bag" ? {bag_weight_kg:value("bag_weight_kg")} : {})};
@@ -114,19 +226,24 @@
         }
         data.fertilizers.push(item);
       }
-      busy = true; el("plan-fields").disabled = true;
+      busy = true; syncControls();
       const result = await api(editing ? `/farmer/agricultural-plans/${editing}` : `/farmer/plots/${id}/agricultural-plans`,editing ? "PATCH" : "POST",data);
       if (version !== revision) return;
       message("Plan saved. Previous selections are cleared after an edit."); await loadPlans(id,version,result.plan_id);
-    } catch (error) { if (version === revision) message(error.message,true); }
-    finally { busy = false; el("plan-fields").disabled = false; }
+    } catch (error) { if (version === revision) message(error.message,true,error.needsLogin); }
+    finally { busy = false; syncControls(); }
   });
   el("compare-plan").addEventListener("click",async () => {
-    if (!planId || busy) return;
-    const id = planId, version = revision; busy = true; clearComparisons();
+    if (!planId || busy || dirty) return;
+    if (workspacePage === "plans") {
+      window.location.assign(`/farmer/workspace/comparisons?plot=${plotId}&plan=${planId}`); return;
+    }
+    const id = planId, version = revision, edits = editRevision;
+    busy = true; syncControls(); clearComparisons();
     try {
       const result = await api(`/farmer/agricultural-plans/${id}/comparisons`);
-      if (version !== revision) return;
+      if (version !== revision || edits !== editRevision || dirty) return;
+      document.dispatchEvent?.(new CustomEvent("farmadvis:comparisons", {detail:result}));
       for (const row of result.scenarios) {
         const card = document.createElement("article"); card.className = "scenario-card";
         const heading = document.createElement("h3"); heading.textContent = `${row.name} (${row.scaling_percentage}%)${row.is_current_plan ? " — current plan" : ""}`; card.append(heading);
@@ -149,26 +266,26 @@
       const note = document.createElement("p"); note.textContent = result.warnings.join(" "); comparisons.append(note);
       el("save-plan-choice").hidden = !result.scenarios.some((row) => row.status === "available");
       message("All evaluated options are shown. No option has been selected automatically.");
-    } catch (error) { if (version === revision) message(error.message,true); }
-    finally { busy = false; }
+    } catch (error) { if (version === revision && edits === editRevision && !dirty) message(error.message,true,error.needsLogin); }
+    finally { busy = false; syncControls(); }
   });
   el("save-plan-choice").addEventListener("click",async () => {
+    if (!planId || busy || dirty) return;
     const choice = comparisons.querySelector('input[name="preferred-scenario"]:checked');
     if (!choice) { message("Choose an available option first.",true); return; }
-    if (!planId || busy) return;
-    const id = planId, version = revision; busy = true;
+    const id = planId, version = revision, edits = editRevision; busy = true; syncControls();
     try {
       const result = await api(`/farmer/agricultural-plans/${id}/selection`,"PUT",{scenario_id:choice.value});
-      if (version === revision) { el("saved-selection").textContent = `Saved choice: ${result.scenario_id} (${result.scaling_percentage}%).`; message("Your choice was saved separately; the original plan is unchanged."); }
-    } catch (error) { if (version === revision) message(error.message,true); }
-    finally { busy = false; }
+      if (version === revision && edits === editRevision && !dirty) { el("saved-selection").textContent = `Saved choice: ${scenarioLabel(result)}.`; message("Your choice was saved separately; the original plan is unchanged."); }
+    } catch (error) { if (version === revision && edits === editRevision && !dirty) message(error.message,true,error.needsLogin); }
+    finally { busy = false; syncControls(); }
   });
   el("delete-plan").addEventListener("click",async () => {
     if (!planId || busy || !window.confirm("Delete this seasonal plan and its saved choice?")) return;
-    const id = planId, plot = plotId, version = revision; busy = true;
+    const id = planId, plot = plotId, version = revision; busy = true; syncControls();
     try { await api(`/farmer/agricultural-plans/${id}`,"DELETE",{}); if (version === revision) { resetEditor(); await loadPlans(plot,version); message("Seasonal plan deleted."); } }
-    catch (error) { if (version === revision) message(error.message,true); }
-    finally { busy = false; }
+    catch (error) { if (version === revision) message(error.message,true,error.needsLogin); }
+    finally { busy = false; syncControls(); }
   });
   resetEditor();
 })();

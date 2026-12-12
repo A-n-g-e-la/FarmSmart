@@ -7,10 +7,14 @@ Existing tables are unchanged. The script creates three InnoDB tables with
 foreign keys, unique plot/year/season plans and cascading deletion of plan children.
 The script was not executed against the development database.
 
-Current backend stores plot area in `farm_plots.area_ha`. This feature reads that
-value and never changes a plot. Separate plot-management branches use area_acres;
-their schema changes must be reconciled before integrating those branches. No
-location dropdowns or farmer/plot registration workflows are changed here.
+Current backend stores only `farm_plots.area_acres DECIMAL(12,6)`. Plans read
+that value and return acreage as decimal text; neither plans nor selections
+store another plot area. Validation and comparisons pass `area_acres` to the
+existing fertilizer/comparison services, which convert to hectares internally.
+Yield remains kg/ha and whole-plot production uses the derived hectares.
+No nutrient, pricing, ML or ROI formula changes are required. Plot acreage edits
+clear affected saved selections atomically; numerically equal acres do not.
+The three-table SQL script uses a plot_id FK only and is compatible with acres.
 
 ## Farmer JSON API
 
@@ -66,11 +70,10 @@ separate one-row-per-plan selection table. Changing the choice never changes the
 original products. Editing the plan clears the choice, including price-only edits.
 An invalid edit preserves both the previous plan and previous choice.
 
-Officer authorization/assignment helpers exist on other branches but are not
-integrated in backend. No officer plan endpoint is exposed and no parallel auth
-system is introduced. Officer read access must later reuse those helpers; no
-officer edits are authorized by this feature. Future plot-area editing workflows
-must also invalidate/revalidate affected selections.
+Officer authorization and assignment are integrated in backend. Assignment-scoped
+officer endpoints provide read-only plan access using the shared plan model;
+officer edits are not authorized. Plot-acreage changes invalidate all selections
+for the affected plot atomically; equal acreage and metadata-only edits retain them.
 
 Tests use an isolated in-memory SQLite database with a narrow connector adapter
 and mocked MySQL failures. MySQL connections are blocked. They verify persistence,
@@ -78,8 +81,6 @@ rollback, foreign keys, ownership, CSRF and the real comparison integration.
 MySQL-specific DDL and concurrent row-lock behavior still need verification on
 a separately provisioned disposable MySQL database before deployment.
 
-The broader regression run also found an existing frontend dependency:
-test_registration_web.py has 13 missing farmer/register.html errors and one
-static-asset failure. Running those tests with the unchanged backend factory
-reproduces the same failures. No registration templates or assets are added by
-this backend feature.
+The earlier 13 missing-template errors and one static-asset failure in
+test_registration_web.py were resolved by the completed frontend integration.
+The current regression suite includes those tests and passes.

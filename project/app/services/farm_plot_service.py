@@ -5,11 +5,10 @@ from decimal import Decimal
 
 from app.db import get_db_connection
 from app.config.plot_options import PLOT_OPTIONS
-from app.services.feature_preparation_service import ACRE_TO_HA
 
 
 logger = logging.getLogger(__name__)
-PLOT_FIELDS = ("plot_name", "area_ha", "area_acres", "location", "soil_type", "farming_type", "county", "sub_county", "ward")
+PLOT_FIELDS = ("plot_name", "area_acres", "location", "soil_type", "farming_type", "county", "sub_county", "ward")
 
 
 def _validate_plot_fields(data, partial=False):
@@ -53,25 +52,17 @@ def _validate_plot_fields(data, partial=False):
             errors["ward"] = "Select a ward belonging to the selected sub-county."
         values.update(county=PLOT_OPTIONS["county"], sub_county=sub_county, ward=ward)
 
-    area_keys = [key for key in ("area_ha", "area_acres") if key in data]
-    if not partial or area_keys:
-        if len(area_keys) != 1:
-            errors["area_ha"] = "Supply exactly one of area_ha or area_acres."
+    # Reuse acres-based validation; keep all six stored decimal places exact.
+    if "area_ha" in data:
+        errors["area_acres"] = "Enter plot area in acres using area_acres."
+    if not partial or "area_acres" in data:
+        raw = data.get("area_acres")
+        text = str(raw).strip() if type(raw) in (str, int, float, Decimal) else ""
+        if (len(text) > 32 or not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,6})?", text)
+                or not Decimal("0") < Decimal(text) <= Decimal("999999.999999")):
+            errors["area_acres"] = "Use positive acres up to 999999.999999 with at most 6 decimal places."
         else:
-            key = area_keys[0]
-            raw = data[key]
-            text = str(raw).strip() if type(raw) in (str, int, float, Decimal) else ""
-            places = 3 if key == "area_acres" else 14
-            if len(text) > 40 or not re.fullmatch(r"[0-9]+(?:\.[0-9]{1," + str(places) + r"})?", text):
-                errors[key] = f"Use a positive decimal with at most {places} decimal places."
-            else:
-                hectares = Decimal(text)
-                if key == "area_acres":
-                    hectares *= Decimal(str(ACRE_TO_HA))
-                if not Decimal("0.0001") <= hectares <= Decimal("10000"):
-                    errors[key] = "Area must convert to between 0.0001 and 10000 hectares."
-                else:
-                    values["area_ha"] = hectares
+            values["area_acres"] = Decimal(text)
     return values, errors
 
 
@@ -96,9 +87,9 @@ def register_farmer_plot(farmer_id, data):
         cursor = connection.cursor()
         cursor.execute(
             "INSERT INTO farm_plots "
-            "(farmer_id, plot_name, area_ha, location, soil_type, farming_type, county, sub_county, ward) "
+            "(farmer_id, plot_name, area_acres, location, soil_type, farming_type, county, sub_county, ward) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (farmer_id, values["plot_name"], values["area_ha"],
+            (farmer_id, values["plot_name"], values["area_acres"],
              values["location"], values["soil_type"], values["farming_type"],
              values["county"], values["sub_county"], values["ward"]),
         )
@@ -153,7 +144,7 @@ def update_farmer_plot(farmer_id, plot_id, data):
         # Lock the owned row so missing/unowned plots and unchanged-value updates
         # are distinguishable without trusting affected-row counts.
         cursor.execute(
-            "SELECT plot_id, area_ha FROM farm_plots WHERE plot_id = %s AND farmer_id = %s FOR UPDATE",
+            "SELECT plot_id, area_acres FROM farm_plots WHERE plot_id = %s AND farmer_id = %s FOR UPDATE",
             (plot_id, farmer_id),
         )
         owned = cursor.fetchone()
@@ -161,7 +152,7 @@ def update_farmer_plot(farmer_id, plot_id, data):
             connection.rollback()
             return not_found
         supplied = [field for field in PLOT_FIELDS if field in values]
-        area_changed = "area_ha" in values and values["area_ha"] != Decimal(str(owned["area_ha"]))
+        area_changed = "area_acres" in values and values["area_acres"] != Decimal(str(owned["area_acres"]))
         # Column identifiers come exclusively from the fixed allowlist above.
         assignments = ", ".join(field + " = %s" for field in supplied)
         cursor.execute(
@@ -203,18 +194,17 @@ def get_farmer_plots(farmer_id, plot_id=None):
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-        query = ("SELECT plot_id, plot_name, area_ha, location, soil_type, farming_type, county, sub_county, ward "
+        query = ("SELECT plot_id, plot_name, area_acres, location, soil_type, farming_type, county, sub_county, ward "
                  "FROM farm_plots WHERE farmer_id = %s")
         params = (farmer_id,)
         if plot_id is not None:
             query += " AND plot_id = %s"
             params += (plot_id,)
         cursor.execute(query + " ORDER BY plot_id ASC", params)
-        # Acreage is derived for display, never stored independently.
+        # Preserve stored acreage as decimal text; calculations convert separately.
         plots = [{
             "plot_id": row["plot_id"], "plot_name": row["plot_name"],
-            "area_ha": str(row["area_ha"]),
-            "area_acres": str(Decimal(str(row["area_ha"])) / Decimal(str(ACRE_TO_HA))),
+            "area_acres": str(row["area_acres"]),
             "location": row["location"], "soil_type": row["soil_type"], "farming_type": row["farming_type"],
             "county": row["county"], "sub_county": row["sub_county"], "ward": row["ward"],
         } for row in cursor.fetchall()]
