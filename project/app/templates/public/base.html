@@ -1,0 +1,36 @@
+{% macro navigation(label) -%}
+    <nav class="home-nav" aria-label="{{ label }}">
+      {% for endpoint, text in [('home', 'Home'), ('about', 'About'), ('features', 'Features'), ('get_started', 'Get Started')] %}
+      <a{% if endpoint == 'get_started' %} class="home-nav-cta"{% endif %} href="{{ url_for('public.' ~ endpoint) }}"{% if request.endpoint == 'public.' ~ endpoint %} aria-current="page"{% endif %}>{{ text }}</a>
+      {% endfor %}
+    </nav>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="FarmAdvis supports maize farmers and agricultural officers in Uasin Gishu, Kenya with farm records and access to assigned farmer information.">
+  <title>{% block title %}FarmAdvis | Maize Farming in Uasin Gishu{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/registration.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">
+</head>
+<body class="home-page">
+  <a class="home-skip" href="#main-content">Skip to content</a>
+  <header class="home-header home-container">
+    <a class="brand" href="{{ url_for('public.home') }}" aria-label="FarmAdvis home"><span class="brand-mark" aria-hidden="true">FA</span>FarmAdvis</a>
+    {{ navigation('Main navigation') }}
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="home-footer">
+    <div class="home-container home-footer-inner">
+      <div><p class="home-footer-brand">FarmAdvis</p><p>Supporting informed maize farming decisions in Uasin Gishu, Kenya.</p></div>
+      <p class="home-copyright">&copy; {{ current_year }} FarmAdvis. All rights reserved.</p>
+    </div>
+  </footer>
+</body>
+</html>

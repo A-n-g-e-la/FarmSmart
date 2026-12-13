@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ page_title }} | FarmAdvis</title>
+{% for file in ['registration','dashboard','plans','farmer-workspace'] %}<link rel="stylesheet" href="{{ url_for('static', filename='css/' ~ file ~ '.css') }}">{% endfor %}
+<script src="{{ url_for('static', filename='javascript/acreage-display.js') }}" defer></script>
+<script src="{{ url_for('static', filename='javascript/dashboard.js') }}" defer></script>
+{% if page in ['plans','comparisons','plots'] %}
+<script id="plot-options" type="application/json">{{ plot_options | tojson }}</script>
+<script src="{{ url_for('static', filename='javascript/farm-plots.js') }}" defer></script>
+{% endif %}
+{% if page in ['plans','comparisons'] %}<script src="{{ url_for('static', filename='javascript/agricultural-plans.js') }}" defer></script>{% endif %}
+{% if page in ['overview','comparisons'] %}<script src="{{ url_for('static', filename='vendor/chart.umd.js') }}" defer></script>{% endif %}
+{% if page == 'history' %}<script src="{{ url_for('static', filename='javascript/harvest-feedback.js') }}" defer></script>{% endif %}
+<script src="{{ url_for('static', filename='javascript/farmer-workspace.js') }}" defer></script>
+</head><body class="dashboard-page workspace-{{ page }}" data-page="{{ page }}">
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site-header dashboard-header"><a class="brand" href="{{ url_for('farmer.home') }}"><span class="brand-mark" aria-hidden="true">FA</span>FarmAdvis</a>
+<button id="navigation-toggle" type="button" aria-expanded="false" aria-controls="farmer-navigation">Menu</button>
+<div class="account-controls"><input type="hidden" id="logout-csrf-token" value="{{ logout_csrf_token }}"><button id="logout-button" class="submit-button logout-button" disabled>Logout</button></div></header>
+<div class="dashboard-shell"><nav id="farmer-navigation" class="dashboard-nav" aria-label="Farmer workspace">
+<p class="nav-label">Your farm workspace</p>
+{% for key,label in [('overview','Dashboard'),('plots','My Farm Plots'),('plans','Seasonal Plans'),('comparisons','Fertilizer Comparisons'),('history','Planning History'),('pin','USSD PIN Settings'),('account','Account Settings')] %}
+<a href="{{ url_for('farmer.home') if key == 'overview' else url_for('farmer.workspace_page', page=key) }}" {% if page == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+<p class="nav-note">Plan with confidence. All forecasts are estimates.</p></nav>
+<main id="main-content" class="dashboard-main" tabindex="-1">
+<p id="logout-error" class="notice error-summary" role="alert" tabindex="-1" hidden></p><p id="logout-status" role="status"></p>
+<header class="page-heading"><p class="eyebrow">Uasin Gishu / Farmer workspace</p><h1>{{ page_title }}</h1><p>{{ page_description }}</p></header>
+{% if page in ['overview','history'] %}
+<p id="workspace-error" class="notice error-summary" role="alert" tabindex="-1" hidden></p><p id="workspace-status" role="status">Loading your records...</p><p id="workspace-login" hidden><a href="{{ url_for('farmer.login_page') }}">Log in again</a></p><button type="button" id="workspace-retry" class="plot-secondary-button" hidden>Retry loading records</button>
+{% endif %}
+{% if page == 'overview' %}
+<section class="summary-cards" aria-label="Farm summary">{% for key,label in [('plots','Registered plots'),('acres','Total acres'),('plans','Seasonal plans'),('choices','Saved preferences')] %}<article class="dashboard-card"><h2>{{ label }}</h2><p id="summary-{{ key }}">Not available yet</p></article>{% endfor %}</section>
+<section class="quick-actions"><h2>Plan your next season</h2><div class="action-links"><a href="{{ url_for('farmer.workspace_page',page='plots') }}#add-plot">Add Farm Plot</a><a href="{{ url_for('farmer.workspace_page',page='plans') }}">Create Seasonal Plan</a><a href="{{ url_for('farmer.workspace_page',page='comparisons') }}">View Fertilizer Comparisons</a></div></section>
+<section class="dashboard-card"><h2>Estimated Maize Yield by Fertilizer Option</h2><label for="overview-plan">Saved seasonal plan</label><select id="overview-plan" disabled></select><button id="overview-estimates" type="button" class="plot-secondary-button" hidden>View current estimates</button><p id="chart-status" role="status">Choose an existing plan to compare estimates.</p><div class="chart-frame"><canvas id="yield-chart" role="img" aria-label="Estimated maize yield in kg per acre by fertilizer option" hidden></canvas></div><div id="chart-values"></div></section>
+{% elif page in ['plots','plans','comparisons'] %}
+<a id="quick-add-plot" class="plot-secondary-button" href="#add-plot" {% if page != 'plots' %}hidden{% endif %}>Add Farm Plot</a>
+{% include 'farmer/plots_panel.html' %}
+{% if page != 'plots' %}{% include 'farmer/plan_editor.html' %}{% endif %}
+{% elif page == 'history' %}
+<section class="dashboard-card"><h2>Saved Seasonal Plans</h2><p>Review plans and record actual harvested kilograms. Estimated prediction history is not stored.</p><div class="plan-grid"><label>Plot<select id="history-plot"><option value="">All plots</option></select></label><label>Planting year<select id="history-year"><option value="">All years</option></select></label></div><div id="history-records"></div></section>
+{% elif page == 'pin' %}{% include 'farmer/pin_settings.html' %}
+{% elif page == 'account' %}<section class="dashboard-card"><h2>Your account</h2>{% if account %}<dl class="summary-list">{% for key,label in [('first_name','First name'),('last_name','Last name'),('phone_number','Phone number'),('location','Location')] %}<div><dt>{{ label }}</dt><dd>{{ account[key] or 'Not provided' }}</dd></div>{% endfor %}</dl>{% else %}<p role="alert">Account information is temporarily unavailable. Please reload.</p>{% endif %}<p>Contact your agricultural officer if your profile needs correction. Password recovery is not available in this prototype.</p></section>{% endif %}
+<noscript><p>Enable JavaScript to use the farm management controls.</p></noscript>
+</main></div><footer class="site-footer">FarmAdvis / Estimates support planning; harvests may vary.</footer></body></html>

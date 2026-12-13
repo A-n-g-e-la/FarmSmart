@@ -1,0 +1,15 @@
+{% extends "public/base.html" %}
+{% block title %}FarmAdvis | About{% endblock %}
+{% block content %}
+    <section id="about" class="home-section home-container home-about" aria-labelledby="about-title">
+      <div class="home-section-heading">
+        <p class="home-eyebrow">About FarmAdvis</p>
+        <h1 id="about-title">Local focus.<br>Informed decisions.</h1>
+      </div>
+      <div class="home-about-copy">
+        <p>FarmAdvis is a maize farming advisory platform focused on Uasin Gishu, Kenya. Its goal is to support informed agricultural decision-making by helping farmers organize their farm information and giving approved officers a view of their assigned farmers&rsquo; records.</p>
+        <p>The prototype supports accounts, farm-plot records, seasonal plans and fertilizer comparisons with estimated yield and financial results. Prediction performance has not been independently validated across every pilot ward.</p>
+        <a class="home-text-link" href="{{ url_for('public.get_started') }}">Explore your workspace <span aria-hidden="true">&rarr;</span></a>
+      </div>
+    </section>
+{% endblock %}

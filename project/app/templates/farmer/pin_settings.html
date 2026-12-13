@@ -1,0 +1,29 @@
+        <section class="dashboard-card" id="ussd-pin" aria-labelledby="ussd-pin-title" tabindex="-1">
+          <div class="card-heading"><span class="card-kicker">Account security</span></div>
+          <h2 id="ussd-pin-title">USSD PIN settings</h2>
+          <p>Use a separate four-digit PIN when dialing FarmAdvis. This does not change your web password.
+            Saving a PIN ends your previous USSD sessions.</p>
+          {% for message in get_flashed_messages(category_filter=['ussd_pin']) %}
+          <p class="notice" role="status">{{ message }}</p>
+          {% endfor %}
+          {% if ussd_pin_error %}<p class="notice error-summary" role="alert">{{ ussd_pin_error }}</p>{% endif %}
+          <p role="status">{{ 'PIN configured.' if pin_configured else 'No PIN configured.' if pin_configured is sameas false else 'PIN status unavailable. Reload before making changes.' }}</p>
+          <button type="button" id="pin-toggle" class="plot-secondary-button" aria-controls="pin-form" aria-expanded="{{ 'true' if ussd_pin_error else 'false' }}" {% if pin_configured is none %}disabled{% endif %}>{{ 'Change PIN' if pin_configured else 'Set Up USSD PIN' }}</button>
+          <form id="pin-form" {% if not ussd_pin_error %}hidden{% endif %} method="post" action="{{ url_for('farmer.ussd_pin') }}">
+            <input type="hidden" name="csrf_token" value="{{ ussd_pin_csrf_token }}">
+            <div class="field">
+              <label for="pin-web-password">Current web password</label>
+              <input id="pin-web-password" name="web_password" type="password" autocomplete="current-password" maxlength="1024" required>
+            </div>
+            <div class="field">
+              <label for="new-ussd-pin">New four-digit USSD PIN</label>
+              <input id="new-ussd-pin" name="ussd_pin" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="new-password" required aria-describedby="ussd-pin-hint">
+              <p class="hint" id="ussd-pin-hint">Use exactly four digits (0-9). Leading zeros are allowed.</p>
+            </div>
+            <div class="field">
+              <label for="confirm-ussd-pin">Confirm new USSD PIN</label>
+              <input id="confirm-ussd-pin" name="pin_confirmation" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="new-password" required>
+            </div>
+            <button id="save-ussd-pin" type="submit" class="submit-button">Save USSD PIN</button>
+          </form>
+        </section>

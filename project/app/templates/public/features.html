@@ -1,0 +1,38 @@
+{% extends "public/base.html" %}
+{% block title %}FarmAdvis | Features{% endblock %}
+{% block content %}
+    <section id="features" class="home-features" aria-labelledby="features-title">
+      <div class="home-container home-section">
+        <div class="home-section-heading">
+          <p class="home-eyebrow">The platform</p>
+          <h1 id="features-title">Useful foundations. A clear direction.</h1>
+          <p>Explore the implemented planning tools and the current prototype's limits.</p>
+        </div>
+        <div class="home-feature-grid">
+          <div class="home-feature-group" aria-labelledby="available-title">
+            <p class="home-availability">Available now</p>
+            <h2 id="available-title">Currently available</h2>
+            <ul class="home-feature-list">
+              <li><strong>Farmer accounts</strong><span>Farmer account registration and login.</span></li>
+              <li><strong>Farm-plot records</strong><span>Farm-plot registration and management.</span></li>
+              <li><strong>Seasonal plans</strong><span>Create and edit seasonal plans for your registered plots.</span></li>
+              <li><strong>Harvest records</strong><span>Record and correct seasonal harvest quantity and cultivated acreage, and view actual yield.</span></li>
+              <li><strong>Officer accounts</strong><span>Agricultural officer registration and login after approval.</span></li>
+              <li><strong>Assigned-farmer viewing</strong><span>Read-only access to assigned farmers and farm plots.</span></li>
+            </ul>
+          </div>
+          <div class="home-feature-group" aria-labelledby="advice-title">
+            <p class="home-availability">Prototype advisory tools</p>
+            <h2 id="advice-title">Plan and compare</h2>
+            <p>Estimates support comparison; they are not guaranteed harvests or profits.</p>
+            <ul class="home-feature-list">
+              <li><strong>Maize yield prediction</strong><span>View estimated yield for saved seasonal plans.</span></li>
+              <li><strong>Fertilizer comparisons</strong><span>Compare application scenarios and save your preferred available option.</span></li>
+              <li><strong>Return on investment estimates</strong><span>Review estimated costs, revenue, profit and ROI using your supplied prices.</span></li>
+              <li><strong>USSD access for farmers</strong><span>PIN-authenticated maize advice and harvest recording are implemented. Delivery through the Africa's Talking sandbox remains unverified; this is not a publicly deployed USSD service.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+{% endblock %}
