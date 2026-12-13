@@ -26,11 +26,11 @@ the website, officer dashboard, static files and MariaDB are not exposed.
 ### Exact PowerShell commands (public testing requires separate confirmation)
 
 Stop any existing ngrok command forwarding the same hostname to port 5000.
-From a separate PowerShell terminal, start the private authenticated application
-and HTTPS relay together:
+From a separate PowerShell terminal at the repository root, start the private
+authenticated application and HTTPS relay together:
 
 ```powershell
-Set-Location C:\Users\yiean\FarmSmart\project
+Set-Location .\project
 $env:FARMADVIS_ENVIRONMENT = "development"
 $env:USSD_DEVELOPMENT_CALLBACKS_ENABLED = "true"
 $env:USSD_SANDBOX_UNVERIFIED_ORIGIN_ALLOWED = "false"
@@ -45,15 +45,16 @@ inside this debug-disabled single-process launcher and installs the existing
 shared limiter adapter. Misconfiguration refuses startup. Do not bypass it.
 
 After local verification and explicit permission to expose the callback, run
-in a second terminal:
+in a second terminal at the repository root. Replace `your-tunnel.example` with
+your assigned development tunnel hostname in the command and callback URL:
 
 ```powershell
-Set-Location C:\Users\yiean\FarmSmart\project
-ngrok http https://127.0.0.1:5444 --url=https://hurled-viability-blinks.ngrok-free.dev --inspect=false --upstream-tls-verify --upstream-tls-verify-cas=.sandbox/loopback-cert.pem
+Set-Location .\project
+ngrok http https://127.0.0.1:5444 --url=https://your-tunnel.example --inspect=false --upstream-tls-verify --upstream-tls-verify-cas=.sandbox/loopback-cert.pem
 ```
 
 Africa's Talking callback URL, including path:
-`https://hurled-viability-blinks.ngrok-free.dev/ussd`
+`https://your-tunnel.example/ussd`
 
 The dashboard URL can remain unchanged; the tunnel upstream must be 5444,
 not 5000. Do not change dashboard settings automatically. Disable inspection
@@ -160,15 +161,16 @@ This explicitly enables persistent authentication only in the private launcher
 process. It does not edit `.env` or change the normal application configuration.
 Without the separate entry header, callbacks are refused. Stop with Ctrl+C.
 
-The existing ngrok hostname can forward to the relay with verified TLS:
+Your assigned development tunnel hostname can forward to the relay with verified
+TLS. Replace `your-tunnel.example` before running this example from `project/`:
 
 ```powershell
-ngrok http https://127.0.0.1:5444 --url=https://hurled-viability-blinks.ngrok-free.dev --inspect=false --upstream-tls-verify --upstream-tls-verify-cas=.sandbox/loopback-cert.pem
+ngrok http https://127.0.0.1:5444 --url=https://your-tunnel.example --inspect=false --upstream-tls-verify --upstream-tls-verify-cas=.sandbox/loopback-cert.pem
 ```
 
 Do not run this before the agreed sandbox test is ready. It does not make
 unauthenticated Africa's Talking callbacks acceptable by itself. The dashboard
-URL remains `https://hurled-viability-blinks.ngrok-free.dev/ussd` and service code
+URL uses `https://your-tunnel.example/ussd` with your assigned hostname; the service code
 remains `*384*090505#`. The normal debug-enabled `run.py` is not used here.
 
 ## Callback-origin limitation and proposed exception
