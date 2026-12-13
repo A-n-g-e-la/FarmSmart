@@ -1,0 +1,19 @@
+{% extends "public/base.html" %}
+{% block title %}FarmAdvis | Maize Farming in Uasin Gishu{% endblock %}
+{% block content %}
+    <section class="home-hero home-container" aria-labelledby="hero-title">
+      <div class="home-hero-copy">
+        <p class="home-eyebrow">Rooted in Uasin Gishu, Kenya</p>
+        <h1 id="hero-title">Smarter Farming.<br><span>Better Decisions.</span></h1>
+        <p class="home-hero-description">FarmAdvis helps maize farmers manage their farm information and supports agricultural officers in providing informed agricultural guidance.</p>
+        <a class="home-button home-button-light" href="{{ url_for('public.get_started') }}">Get Started <span aria-hidden="true">&rarr;</span></a>
+        <p class="home-hero-note">For maize farmers and agricultural officers.</p>
+      </div>
+      <div class="home-hero-aside">
+        <img class="home-maize-image" src="{{ url_for('static', filename='images/maize-field.png') }}" width="781" height="520" alt="Rows of green maize plants with developing cobs in a maize field." fetchpriority="high">
+        <p class="home-eyebrow">Farm records. Shared understanding.</p>
+        <p class="home-aside-title">A clearer picture<br>of the farm.</p>
+        <p>Organized farm information is a starting point for informed conversations.</p>
+      </div>
+    </section>
+{% endblock %}

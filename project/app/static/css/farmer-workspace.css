@@ -1,0 +1,52 @@
+﻿/* Separate farmer pages retain the existing palette and form components. */
+.dashboard-shell {grid-template-columns:230px minmax(0,1fr);align-items:start;max-width:1440px}
+.dashboard-nav {position:sticky;top:16px;display:flex;flex-direction:column;flex-wrap:nowrap;gap:5px}
+.dashboard-nav a[aria-current="page"] {background:#244d36;color:white}
+.nav-note {display:block;padding:12px;font-size:.85rem;color:var(--muted)}
+.page-heading {margin:12px 0 28px}.page-heading h1{margin:8px 0 12px}
+.summary-cards {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.summary-cards .dashboard-card{padding:18px}.summary-cards p{font-size:1.7rem;font-weight:700;margin:0;color:var(--green)}
+.summary-cards h2{font-size:.9rem}.chart-frame{position:relative;height:260px;max-width:100%}
+#navigation-toggle {display:none}.dashboard-header .account-controls{margin-left:auto}
+.dashboard-main > .dashboard-card{margin-bottom:24px}.history-record{padding:20px 0;border-bottom:1px solid #dce4d9;overflow-wrap:anywhere}
+.history-record h3{margin-top:0}.dashboard-main select{max-width:100%;width:100%;min-height:44px;font:inherit;padding:10px;border:1px solid #99aca0;border-radius:8px;background:white}
+.workspace-plans #add-plot,.workspace-comparisons #add-plot,.workspace-plans #toggle-add-plot,.workspace-comparisons #toggle-add-plot,
+.workspace-plans #edit-plot,.workspace-comparisons #edit-plot,.workspace-plans #delete-plot,.workspace-comparisons #delete-plot,
+.workspace-plans #edit-plot-panel,.workspace-comparisons #edit-plot-panel,.workspace-plans .plot-selection,.workspace-comparisons .plot-selection{display:none}
+.workspace-plans #plan-comparisons:empty,.workspace-comparisons #plan-comparisons:empty{display:none}
+#plan-summary{white-space:normal;overflow-wrap:anywhere}.scenario-card{overflow-wrap:anywhere}
+button,a,input,select{touch-action:manipulation}button:focus-visible,a:focus-visible{outline:3px solid #b87818;outline-offset:3px}
+[hidden]{display:none!important}
+@media(max-width:1000px){.summary-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.dashboard-shell{grid-template-columns:minmax(0,1fr);padding:8px 12px 30px;gap:12px}.dashboard-nav{display:none;position:static}.dashboard-nav.is-open{display:flex}#navigation-toggle{display:block;min-height:44px}.dashboard-header{padding:12px;gap:12px}.dashboard-main h1{font-size:1.8rem}.dashboard-card{padding:16px}.plan-grid,.plot-fields-grid{grid-template-columns:minmax(0,1fr)}.summary-cards{gap:8px}.summary-cards .dashboard-card{padding:12px}.summary-cards p{font-size:1.25rem}.brand-mark{display:none}.logout-button{min-width:72px;padding:10px}.dashboard-header .brand{font-size:1.1rem}}
+
+.chart-frame canvas {max-width:100%}
+.history-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px}
+.history-details dt{font-weight:600}.history-details dd{margin:4px 0 0}
+.saved-preference:not(:empty){padding:12px;border-left:4px solid var(--green);background:#eef5ef;font-weight:600;overflow-wrap:anywhere}
+@media(max-width:700px){.history-details{grid-template-columns:minmax(0,1fr)}}
+
+.harvest-entry {border-top:1px solid #dce4d9;margin-top:16px;padding-top:12px}
+.harvest-entry form {display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.harvest-entry label {display:grid;gap:6px;max-width:100%}
+.harvest-entry input {max-width:100%;box-sizing:border-box}
+.harvest-summary {padding:16px;background:#eef5ef;border-radius:8px}
+.harvest-summary dd {font-size:1.05rem;color:var(--green)}
+.harvest-action {background:var(--green,#244d36);color:white;border:1px solid var(--green,#244d36);border-radius:8px;padding:10px 16px;min-height:44px;font:inherit;font-weight:600;cursor:pointer}
+.harvest-action:hover {background:#244d36}
+
+/* Keep secondary links consistent with existing outlined action buttons. */
+.dashboard-main a.plot-secondary-button {display:inline-flex;align-items:center;text-decoration:none;font-weight:600;max-width:100%}
+.dashboard-main a.plot-secondary-button:hover,.dashboard-main #workspace-retry:hover {background:#eef5ef}
+#quick-add-plot,#overview-estimates,#workspace-retry {margin-bottom:16px}
+.workspace-overview .chart-frame:has(canvas[hidden]),.workspace-comparisons .chart-frame:has(canvas[hidden]) {display:none}
+.workspace-plans .plots-card > .summary-list,.workspace-comparisons .plots-card > .summary-list {display:none}
+.workspace-plans .plots-card,.workspace-comparisons .plots-card {padding-block:18px}
+.workspace-plans .plot-select,.workspace-comparisons .plot-select {min-height:100px}
+#plan-message:empty,#plan-list-status:empty,#plan-summary:empty,#logout-status:empty {display:none}
+.workspace-plans .plans-card > p,.workspace-comparisons .plans-card > p {margin-bottom:12px}
+.workspace-plans .plans-card .submit-button {width:auto;max-width:100%}
+.scenario-unavailable {padding:12px;border-left:3px solid #a99c7e;background:#f6f3e9}
+.scenario-card details,#plan-comparisons > details {margin-block:12px;line-height:1.6}
+.scenario-card summary,#plan-comparisons > details > summary {cursor:pointer;color:var(--green);padding-block:8px;font-weight:600}
+#plan-comparisons > details li {margin-bottom:8px}

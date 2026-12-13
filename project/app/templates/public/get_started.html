@@ -1,0 +1,32 @@
+{% extends "public/base.html" %}
+{% block title %}FarmAdvis | Get Started{% endblock %}
+{% block content %}
+    <section id="get-started" class="home-section home-container" aria-labelledby="roles-title">
+      <div class="home-section-heading">
+        <p class="home-eyebrow">Get started</p>
+        <h1 id="roles-title">Your role. Your workspace.</h1>
+        <p>Choose how you use FarmAdvis.</p>
+      </div>
+      <div class="home-role-grid">
+        <article class="home-role-card" aria-labelledby="farmer-title">
+          <span class="home-role-label">For farmers</span>
+          <h2 id="farmer-title">Keep your farm information together.</h2>
+          <p>Register a farmer account, sign in, and manage your registered farm plots, including acreage, location, and farming details.</p>
+          <div class="home-card-links">
+            <a class="home-button home-button-primary" href="{{ url_for('farmer.login_page') }}">Farmer login <span aria-hidden="true">&rarr;</span></a>
+            <a class="home-text-link" href="{{ url_for('farmer.registration_form') }}">Register as a farmer</a>
+          </div>
+        </article>
+        <article class="home-role-card home-officer-card" aria-labelledby="officer-title">
+          <span class="home-role-label">For agricultural officers</span>
+          <h2 id="officer-title">Understand the farms assigned to you.</h2>
+          <p>Approved agricultural officers can view their assigned farmers and those farmers&rsquo; registered farm plots through a read-only workspace.</p>
+          <div class="home-card-links">
+            <a class="home-button home-button-primary" href="{{ url_for('officer.login_page') }}">Officer login <span aria-hidden="true">&rarr;</span></a>
+            <a class="home-text-link" href="{{ url_for('officer.registration_page') }}">Register as an officer</a>
+          </div>
+          <p class="home-approval-note">Officer registration requires administrator approval before account access is enabled.</p>
+        </article>
+      </div>
+    </section>
+{% endblock %}

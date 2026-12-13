@@ -1,0 +1,19 @@
+.plans-card { grid-column: 1 / -1; }
+.plan-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); gap:1rem; }
+.plan-grid label { display:flex; flex-direction:column; gap:.4rem; min-width:0; }
+.plan-grid input,.plan-grid select,#saved-plan { padding:.65rem; border:1px solid #b8c5b8; border-radius:6px; font:inherit; max-width:100%; }
+.plan-product { padding:1rem; margin:1rem 0; border:1px solid #b8c5b8; border-radius:8px; }
+.plans-card button { margin:.6rem .4rem .6rem 0; }
+.scenario-card { border:1px solid #b8c5b8; border-radius:8px; padding:1rem; margin:1rem 0; }
+.scenario-card dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:.6rem; }
+.scenario-card dt { font-weight:600; }
+.scenario-card dd { margin:.2rem 0; }
+[hidden] { display:none !important; }
+.plans-card fieldset { min-width:0; }
+.scenario-card input[type="radio"] { width:1.25rem; height:1.25rem; flex-shrink:0; margin:0 .5rem 0 0; accent-color:var(--green); }
+.scenario-card label { display:flex; align-items:center; min-height:44px; }
+.scenario-card { overflow-wrap:anywhere; }
+#plan-error:focus { outline:3px solid var(--red); outline-offset:3px; }
+
+.plan-product .grade-summary, .plan-product .custom-grade-fields { grid-column:1 / -1; }
+.plan-product .custom-grade-fields { padding:1rem; border:1px solid #b8c5b8; border-radius:8px; }

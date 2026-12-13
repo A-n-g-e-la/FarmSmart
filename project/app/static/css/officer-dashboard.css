@@ -1,0 +1,84 @@
+.officer-shell { max-width: 1200px; margin: auto; padding: 12px 20px 40px; display: grid; gap: 24px; }
+.officer-shell h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
+.officer-shell h2 { font-size: 1.25rem; }
+.officer-shell { min-width:0; }
+.officer-shell > *, .officer-farmers li { min-width:0; }
+.officer-shell li { overflow-wrap:anywhere; }
+.officer-section-nav { display:flex; flex-wrap:wrap; gap:.5rem 1rem; }
+.officer-section-nav a { display:inline-flex; align-items:center; min-height:44px; }
+.officer-shell [role="alert"]:focus { outline:3px solid var(--red); outline-offset:3px; }
+.officer-shell h3 { margin: 0 0 16px; font-size: 1.05rem; }
+.officer-shell p, .officer-shell dd, .officer-shell button { overflow-wrap: anywhere; }
+.officer-summary dl { display: grid; gap: 16px; margin: 0 0 24px; }
+.officer-summary dl > div { padding: 20px 24px; border: 1px solid #dce4d9; border-radius: 16px; background: white; }
+.officer-summary dt { color: var(--muted); }
+.officer-summary dd { margin: 8px 0 0; font-size: 1.8rem; font-weight: 750; }
+.officer-columns { display: grid; gap: 24px; }
+.officer-columns > section { min-width: 0; }
+.officer-columns .error-summary { color: var(--red); }
+.officer-button { min-height: 44px; padding: 10px 16px; border: 1px solid var(--green); border-radius: 8px; background: white; color: var(--green); font: inherit; font-weight: 650; cursor: pointer; }
+.officer-button:disabled { opacity: .65; cursor: wait; }
+.officer-farmers { display: grid; gap: 12px; padding: 0; margin: 0; list-style: none; }
+.officer-farmer { display: grid; gap: 6px; width: 100%; text-align: left; border-color: #99aca0; }
+.officer-farmer:hover { background: #f5f7f2; }
+.officer-farmer[aria-pressed="true"] { border: 2px solid var(--green); background: #e5eedb; }
+.officer-farmer .farmer-contact, .officer-farmer .farmer-count { color: var(--muted); font-size: .85rem; font-weight: 400; }
+.officer-farmer .farmer-selected { font-size: .8rem; font-weight: 750; }
+.officer-plots { display: grid; gap: 16px; margin-top: 16px; }
+.officer-plot { padding: 18px; border: 1px solid #dce4d9; border-radius: 12px; background: #fafbf8; min-width: 0; }
+.officer-plot dl { margin: 0; }
+.officer-plot dl > div { display: grid; gap: 4px; padding: 8px 0; }
+.officer-plot dt { color: var(--muted); font-size: .85rem; }
+.officer-plot dd { margin: 0; }
+@media (min-width: 540px) { .officer-summary dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 850px) { .officer-columns { grid-template-columns: minmax(260px, .8fr) minmax(0, 1.2fr); align-items: start; } }
+
+/* Match the existing farmer workspace without changing its styles. */
+.officer-workspace .officer-shell {max-width:none;margin:0;padding:0;display:block;min-width:0}
+.officer-workspace .officer-summary dl {margin:0;grid-template-columns:repeat(3,minmax(0,1fr))}
+.officer-workspace .officer-columns {grid-template-columns:minmax(0,1fr);margin-top:24px}
+.officer-workspace .officer-shell > .dashboard-card {margin-top:24px}
+.officer-workspace .officer-farmers {grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.officer-workspace #selected-farmer-panel .action-links {grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+.officer-workspace .officer-plot summary {cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--green);font-weight:650}
+.officer-workspace .officer-plot summary:focus-visible {outline:3px solid #b87818;outline-offset:3px}
+@media(max-width:540px){.officer-workspace .officer-summary dl {grid-template-columns:minmax(0,1fr)}.officer-workspace .officer-shell h1 {font-size:1.8rem}}
+.officer-record-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.officer-record-tabs [aria-selected="true"]{background:var(--green);color:white}
+.officer-record-tabs [role="tab"]:focus-visible{outline:3px solid #b87818;outline-offset:3px}
+
+.harvest-table-wrap {overflow-x:auto;max-width:100%}
+.harvest-table-wrap table {border-collapse:collapse;width:100%}
+.harvest-table-wrap th,.harvest-table-wrap td {padding:10px;text-align:left;border-bottom:1px solid #dce4d9}
+.officer-workspace #selected-farmer-panel {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;margin-bottom:20px}
+.officer-workspace #selected-farmer-panel h2 {font-size:.85rem;color:var(--muted);margin:0 0 4px}
+.officer-workspace #selected-farmer-panel p {margin:0}
+.officer-workspace #selected-farmer {font-size:1.1rem;font-weight:700;color:var(--ink)}
+.officer-workspace .officer-button:hover {background:#eef5ef}
+.officer-workspace .officer-record-tabs [aria-selected="true"] {background:var(--green);color:white}
+.officer-workspace .officer-plot summary {border:1px solid var(--green);border-radius:8px;padding:8px 12px;background:white}
+.officer-workspace .saved-fertilizer-preference {padding:12px;border-left:4px solid var(--green);background:#eef5ef;color:var(--ink);font-weight:700}
+.officer-workspace #harvest-plot {display:block;width:100%;min-height:44px;margin:6px 0 16px;padding:10px;border:1px solid #99aca0;border-radius:8px;background:white;color:var(--ink);font:inherit}
+.officer-harvest-summary {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0 24px}
+.officer-harvest-summary > div {background:#eef5ef;border:1px solid #dce4d9;border-radius:10px;padding:14px;min-width:0}
+.officer-harvest-summary dt {color:var(--muted);font-size:.85rem}
+.officer-harvest-summary dd {margin:6px 0 0;font-weight:700;color:var(--green);overflow-wrap:anywhere}
+.officer-workspace .chart-frame:has(canvas[hidden]) {display:none}
+.officer-workspace .harvest-table-wrap table {min-width:590px}
+.officer-workspace .harvest-table-wrap td {vertical-align:top}
+.officer-workspace .harvest-table-wrap details {margin-top:8px;font-size:.85rem}
+.officer-workspace .harvest-table-wrap summary {cursor:pointer;color:var(--green);padding-block:8px}
+.officer-workspace .harvest-table-wrap dl {margin:8px 0}.officer-workspace .harvest-table-wrap dd {margin:0 0 6px}
+.officer-workspace #overview-status:empty,.officer-workspace #officer-logout-status:empty {display:none}
+@media(max-width:540px){.officer-harvest-summary {grid-template-columns:minmax(0,1fr)}}
+.officer-workspace #farmer-plots .officer-plot details > dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin-top:12px}
+.officer-workspace #farmer-plots .officer-plot details > dl > div {min-width:0}
+.officer-workspace #farmer-plots .officer-plot details dd {overflow-wrap:anywhere}
+.officer-workspace #officer-activity {margin-top:24px;padding:20px}
+.officer-activity-counts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0 20px}
+.officer-activity-counts > div {padding:12px 16px;background:#eef5ef;border-radius:8px}
+.officer-activity-counts dt {color:var(--muted);font-size:.9rem}
+.officer-activity-counts dd {margin:4px 0 0;font-size:1.4rem;font-weight:700;color:var(--green)}
+.officer-activity-list {padding-left:20px;margin-bottom:0}.officer-activity-list li {padding-block:6px}
+#activity-status:empty {display:none}
+@media(max-width:540px){.officer-workspace #farmer-plots .officer-plot details > dl,.officer-activity-counts {grid-template-columns:minmax(0,1fr)}}
